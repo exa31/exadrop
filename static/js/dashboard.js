@@ -65,8 +65,37 @@
   const qrTabTunnel = document.getElementById("qr-tab-tunnel");
   const tunnelQrImg = document.getElementById("tunnel-qr-img");
   const qrCaption = document.getElementById("qr-caption");
+  const printPosterLink = document.getElementById("print-poster-link");
   let activeQrTarget = "lan";
   let tunnelStatus = null;
+
+  const mtTabAuto = document.getElementById("mt-tab-auto");
+  const mtTabManual = document.getElementById("mt-tab-manual");
+  const mtPanelAuto = document.getElementById("mt-panel-auto");
+  const mtPanelManual = document.getElementById("mt-panel-manual");
+  const mtScanBtn = document.getElementById("mt-scan-btn");
+  const mtDiscoveredList = document.getElementById("mt-discovered-list");
+  const mtConnectForm = document.getElementById("mt-connect-form");
+  const mtHostInput = document.getElementById("mt-host");
+  const mtPortInput = document.getElementById("mt-port");
+  const mtUserInput = document.getElementById("mt-user");
+  const mtPassInput = document.getElementById("mt-pass");
+  const mtInspectBtn = document.getElementById("mt-inspect-btn");
+  const mtStatusMsg = document.getElementById("mt-status-msg");
+  const mtApplySection = document.getElementById("mt-apply-section");
+  const mtRouterSummary = document.getElementById("mt-router-summary");
+  const mtApplyForm = document.getElementById("mt-apply-form");
+  const mtServerIpInput = document.getElementById("mt-server-ip");
+  const mtDnsNameInput = document.getElementById("mt-dns-name");
+  const mtLeaseChips = document.getElementById("mt-lease-chips");
+  const mtOptWg = document.getElementById("mt-opt-wg");
+  const mtOptDns = document.getElementById("mt-opt-dns");
+  const mtOptDhcp = document.getElementById("mt-opt-dhcp");
+  const mtLoginMode = document.getElementById("mt-login-mode");
+  const mtApplyBtn = document.getElementById("mt-apply-btn");
+  const mtRestoreBtn = document.getElementById("mt-restore-btn");
+  const mtResultsList = document.getElementById("mt-results-list");
+  let mtLastInspect = null;
 
   const statPending = document.getElementById("stat-pending");
   const statPrinting = document.getElementById("stat-printing");
@@ -692,6 +721,9 @@
     qrTabLan.setAttribute("aria-pressed", String(target === "lan"));
     qrTabTunnel.setAttribute("aria-pressed", String(target === "tunnel"));
     tunnelQrImg.src = "/api/v1/tunnel/qr?target=" + target + "&t=" + Date.now();
+    if (printPosterLink) {
+      printPosterLink.href = "/poster-qr?target=" + target;
+    }
     qrCaption.textContent =
       target === "tunnel"
         ? "Scan dari HP mana saja (paket data / luar toko)"
@@ -867,6 +899,195 @@
       showToast("Gagal mematikan tunnel", err.message, "error");
     } finally {
       tunnelStopBtn.disabled = false;
+    }
+  });
+
+  function setMtStatus(msg, kind) {
+    mtStatusMsg.textContent = msg;
+    mtStatusMsg.className = "mt-alert" + (kind ? " is-" + kind : "");
+    mtStatusMsg.hidden = !msg;
+  }
+
+  function switchMtTab(tab) {
+    const isAuto = tab === "auto";
+    mtTabAuto.setAttribute("aria-pressed", String(isAuto));
+    mtTabManual.setAttribute("aria-pressed", String(!isAuto));
+    mtPanelAuto.hidden = !isAuto;
+    mtPanelManual.hidden = isAuto;
+  }
+
+  mtTabAuto.addEventListener("click", () => switchMtTab("auto"));
+  mtTabManual.addEventListener("click", () => switchMtTab("manual"));
+
+  mtScanBtn.addEventListener("click", async () => {
+    mtScanBtn.disabled = true;
+    mtScanBtn.textContent = "Memindai LAN...";
+    mtDiscoveredList.textContent = "";
+    try {
+      const body = await apiJson("/api/v1/mikrotik/discover");
+      const list = body && Array.isArray(body.data) ? body.data : [];
+      if (list.length === 0) {
+        setMtStatus("Tidak ditemukan MikroTik dengan port API 8728 terbuka. Masukkan IP manual di bawah.", "");
+      } else {
+        setMtStatus("Ditemukan " + list.length + " router MikroTik. Klik IP untuk mengisi otomatis.", "success");
+        for (const r of list) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "btn btn-primary btn-sm";
+          chip.textContent = r.host + ":" + r.api_port;
+          chip.addEventListener("click", () => {
+            mtHostInput.value = r.host;
+            mtPortInput.value = String(r.api_port);
+            mtUserInput.focus();
+          });
+          mtDiscoveredList.appendChild(chip);
+        }
+      }
+    } catch (err) {
+      setMtStatus("Gagal memindai LAN: " + err.message, "error");
+    } finally {
+      mtScanBtn.disabled = false;
+      mtScanBtn.textContent = "Scan MikroTik di LAN";
+    }
+  });
+
+  mtConnectForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    mtInspectBtn.disabled = true;
+    mtInspectBtn.textContent = "Menghubungkan...";
+    mtResultsList.hidden = true;
+    setMtStatus("Memeriksa router MikroTik...", "");
+    try {
+      const body = await apiJson("/api/v1/mikrotik/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: mtHostInput.value.trim(),
+          port: Number(mtPortInput.value) || 8728,
+          username: mtUserInput.value.trim(),
+          password: mtPassInput.value,
+        }),
+      });
+      const info = body && body.data;
+      if (!info) throw new Error("Respons router kosong.");
+      mtLastInspect = info;
+      mtApplySection.hidden = false;
+      mtServerIpInput.value = info.suggested_server_ip || "";
+
+      const hsNames = (info.hotspots || []).map((h) => h.name + " (" + h.interface + ", dir: " + h.html_directory + ")").join(", ") || "tidak terdeteksi";
+      mtRouterSummary.textContent =
+        "Terhubung ke " + info.identity + " (" + info.board_name + " • RouterOS " + info.version + ") | " +
+        "Hotspot: " + hsNames + " | " +
+        "FTP: " + (info.ftp_enabled ? "Aktif (:" + info.ftp_port + ")" : "Nonaktif") + " | " +
+        "Walled Garden ExaDrop: " + (info.has_exadrop_walled_garden ? "Sudah ada" : "Belum ada");
+
+      mtLeaseChips.textContent = "";
+      for (const lease of info.dhcp_leases || []) {
+        if (!lease.address) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.textContent = (lease.host_name ? lease.host_name + " • " : "") + lease.address;
+        btn.addEventListener("click", () => {
+          mtServerIpInput.value = lease.address;
+        });
+        mtLeaseChips.appendChild(btn);
+      }
+
+      setMtStatus("Berhasil terhubung ke " + info.identity + ". Periksa opsi di bawah lalu tekan Terapkan.", "success");
+    } catch (err) {
+      mtApplySection.hidden = true;
+      setMtStatus("Gagal terhubung: " + err.message, "error");
+    } finally {
+      mtInspectBtn.disabled = false;
+      mtInspectBtn.textContent = "Hubungkan & Cek Router";
+    }
+  });
+
+  mtApplyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ok = await showConfirm(
+      "Terapkan setup ExaDrop ke MikroTik?",
+      "Perubahan hanya menambahkan/memperbarui rule berlabel ExaDrop dan membuat backup login.html sebelum diubah.",
+      "Terapkan Sekarang"
+    );
+    if (!ok) return;
+
+    mtApplyBtn.disabled = true;
+    mtApplyBtn.textContent = "Menerapkan...";
+    mtResultsList.textContent = "";
+    mtResultsList.hidden = true;
+
+    const firstHotspot = mtLastInspect && mtLastInspect.hotspots && mtLastInspect.hotspots[0];
+    const htmlDir = (firstHotspot && firstHotspot.html_directory) || "hotspot";
+
+    try {
+      const body = await apiJson("/api/v1/mikrotik/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: mtHostInput.value.trim(),
+          port: Number(mtPortInput.value) || 8728,
+          ftp_port: (mtLastInspect && mtLastInspect.ftp_port) || 21,
+          username: mtUserInput.value.trim(),
+          password: mtPassInput.value,
+          server_ip: mtServerIpInput.value.trim(),
+          server_port: (mtLastInspect && mtLastInspect.server_port) || 8080,
+          add_walled_garden: mtOptWg.checked,
+          add_dns_static: mtOptDns.checked,
+          dns_name: mtDnsNameInput.value.trim() || "print.lokal",
+          make_dhcp_static: mtOptDhcp.checked,
+          login_html_mode: mtLoginMode.value,
+          hotspot_html_dir: htmlDir,
+        }),
+      });
+
+      const steps = body && body.data && Array.isArray(body.data.steps) ? body.data.steps : [];
+      for (const s of steps) {
+        const li = document.createElement("li");
+        const tag = document.createElement("span");
+        tag.className = s.status === "failed" ? "mt-res-fail" : s.status === "skipped" ? "mt-res-skip" : "mt-res-ok";
+        tag.textContent = "[" + s.status.toUpperCase() + "] ";
+        li.appendChild(tag);
+        li.appendChild(document.createTextNode(s.step + ": " + s.detail));
+        mtResultsList.appendChild(li);
+      }
+      mtResultsList.hidden = false;
+      setMtStatus("Proses setup selesai. Cek rincian tiap langkah di bawah.", "success");
+    } catch (err) {
+      setMtStatus("Gagal menerapkan setup: " + err.message, "error");
+    } finally {
+      mtApplyBtn.disabled = false;
+      mtApplyBtn.textContent = "Terapkan ke MikroTik Sekarang";
+    }
+  });
+
+  mtRestoreBtn.addEventListener("click", async () => {
+    const ok = await showConfirm(
+      "Restore backup login.html?",
+      "File hotspot/login.html di MikroTik akan dikembalikan ke versi asli sebelum diubah ExaDrop.",
+      "Ya, Restore"
+    );
+    if (!ok) return;
+
+    const firstHotspot = mtLastInspect && mtLastInspect.hotspots && mtLastInspect.hotspots[0];
+    const htmlDir = (firstHotspot && firstHotspot.html_directory) || "hotspot";
+
+    try {
+      const body = await apiJson("/api/v1/mikrotik/restore-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: mtHostInput.value.trim(),
+          ftp_port: (mtLastInspect && mtLastInspect.ftp_port) || 21,
+          username: mtUserInput.value.trim(),
+          password: mtPassInput.value,
+          hotspot_html_dir: htmlDir,
+        }),
+      });
+      setMtStatus((body && body.data && body.data.detail) || "login.html berhasil dipulihkan.", "success");
+    } catch (err) {
+      setMtStatus("Gagal restore backup: " + err.message, "error");
     }
   });
 

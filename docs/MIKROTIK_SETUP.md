@@ -2,7 +2,19 @@
 
 ExaDrop berjalan 100% di jaringan lokal (LAN) tanpa internet. Supaya pelanggan yang terhubung ke Wi-Fi MikroTik langsung diarahkan ke halaman upload ExaDrop **tanpa login dan tanpa kuota**, ikuti langkah berikut.
 
-> **Tip:** Di dalam aplikasi desktop **ExaDrop**, klik tombol **Panduan MikroTik** untuk melihat perintah yang sudah terisi otomatis dengan IP lokal PC kasir Anda.
+> **Cara Paling Mudah (Auto-Setup Langsung dari Aplikasi):**
+> Mulai **ExaDrop v0.3.0**, Anda **tidak perlu membuka Winbox atau mengetik perintah manual**!
+> 1. Buka aplikasi **ExaDrop** -> klik tombol **Setup MikroTik** di header kanan atas.
+> 2. Klik **Scan MikroTik di LAN** -> pilih IP router Anda (port API `8728`).
+> 3. Masukkan username & password RouterOS (hanya dipakai saat itu, tidak disimpan) -> klik **Hubungkan & Cek Router**.
+> 4. Pilih IP PC kasir (bisa klik cepat dari daftar DHCP Lease aktif), centang opsi yang diinginkan:
+>    - **Walled Garden IP** (aman — tidak menghapus/mengubah rule QRIS atau layanan lain).
+>    - **DNS Static** (misal `print.lokal`).
+>    - **DHCP Static Lease** (agar IP PC kasir tidak berubah).
+>    - **`hotspot/login.html` via FTP** — default mode **Tambahkan tombol "Upload File Print"** (tidak merusak halaman voucher/QRIS yang sudah ada) + otomatis membuat backup `login.html.exadrop.bak` yang bisa di-restore kapan saja dengan 1 klik!
+> 5. Klik **Terapkan ke MikroTik Sekarang**.
+>
+> Gunakan langkah manual di bawah hanya jika port API `8728` / FTP `21` dinonaktifkan di router.
 
 ---
 

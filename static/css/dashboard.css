@@ -759,3 +759,123 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* MikroTik Auto-Setup Dialog */
+.mt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-end: 0.9rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-block-end: 0.65rem;
+}
+
+.mt-scan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}
+
+.mt-discovered {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.mt-card {
+  padding: 0.875rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-muted);
+  margin-block-end: 0.875rem;
+}
+
+.mt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.mt-hint {
+  margin: 0 0 0.65rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.mt-alert {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin-block-end: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--brand-soft);
+  color: #1e3a8a;
+}
+
+.mt-alert.is-error {
+  background-color: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.mt-alert.is-success {
+  background-color: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+
+.mt-summary {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  padding-block-end: 0.65rem;
+  margin-block-end: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.mt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-end: 0.65rem;
+}
+
+.mt-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.mt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+.mt-results {
+  list-style: none;
+  margin: 0.85rem 0 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background-color: #ffffff;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+}
+
+.mt-results li {
+  padding: 0.25rem 0;
+}
+
+.mt-res-ok { color: var(--success); font-weight: 700; }
+.mt-res-skip { color: var(--text-secondary); font-weight: 700; }
+.mt-res-fail { color: var(--danger); font-weight: 700; }
+
+@media (max-width: 640px) {
+  .mt-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -140,6 +140,22 @@ pub async fn require_direct_local(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Middleware blocking public tunnel requests unconditionally (even if a remote PIN cookie is present).
+pub async fn require_local_lan_only(req: Request, next: Next) -> Response {
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0);
+    if is_public_tunnel_request(req.headers(), peer) {
+        return AppError::forbidden(
+            "MikroTik setup is only allowed from the local shop network",
+            CODE_LOCAL_ACCESS_ONLY,
+        )
+        .into_response();
+    }
+    next.run(req).await
+}
+
 async fn get_config_handler(State(state): State<PrintQueueHttpState>) -> impl IntoResponse {
     let mut cfg = state.service.get_public_config();
     if let Some(tunnel) = &state.tunnel {

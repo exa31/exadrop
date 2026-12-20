@@ -39,7 +39,7 @@
           <span class="tunnel-dot" id="tunnel-dot" aria-hidden="true"></span>
           <span id="tunnel-btn-label">Mode Online: Mati</span>
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Panduan MikroTik</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Setup MikroTik</button>
         <a href="/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Halaman Upload</a>
       </div>
     </div>
@@ -133,38 +133,127 @@
     </form>
   </dialog>
 
-  <!-- MikroTik Guide Modal Dialog -->
+  <!-- MikroTik Setup Modal Dialog (Auto-Setup + Manual Guide) -->
   <dialog id="mikrotik-dialog" class="guide-dialog" closedby="any" aria-labelledby="mikrotik-title">
     <div class="dialog-header">
-      <h1 id="mikrotik-title">Panduan Integrasi MikroTik Hotspot</h1>
+      <h1 id="mikrotik-title">Setup MikroTik Hotspot</h1>
       <button type="button" class="btn btn-ghost btn-sm" id="mikrotik-close-btn">Tutup</button>
     </div>
     <div class="dialog-body">
-      <div class="guide-step">
-        <h2>1. IP Lokal Server Print</h2>
-        <p>Pastikan PC kasir memakai IP statis (atau DHCP Static Lease di MikroTik):</p>
-        <code class="lan-url-pill" id="guide-server-url" style="font-size:0.9rem;padding:0.3rem 0.6rem;">http://...</code>
+      <div class="mt-tabs" role="group" aria-label="Mode setup MikroTik">
+        <button type="button" class="tab-btn" id="mt-tab-auto" aria-pressed="true">Auto-Setup Langsung</button>
+        <button type="button" class="tab-btn" id="mt-tab-manual" aria-pressed="false">Panduan Manual (Copy-Paste)</button>
       </div>
 
-      <div class="guide-step">
-        <h2>2. Tambahkan ke Walled Garden IP (Winbox Terminal)</h2>
-        <p>Agar pelanggan bisa membuka halaman upload tanpa login/internet:</p>
-        <pre class="code-block" id="guide-walled-garden"></pre>
-        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-walled-garden">Salin Perintah</button>
+      <div id="mt-panel-auto">
+        <div class="mt-scan-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="mt-scan-btn">Scan MikroTik di LAN</button>
+          <div class="mt-discovered" id="mt-discovered-list"></div>
+        </div>
+
+        <form id="mt-connect-form" class="mt-card">
+          <div class="mt-grid">
+            <div class="tunnel-field">
+              <label for="mt-host">IP Router MikroTik</label>
+              <input type="text" id="mt-host" class="tunnel-input" placeholder="192.168.88.1" required>
+            </div>
+            <div class="tunnel-field">
+              <label for="mt-port">Port API</label>
+              <input type="number" id="mt-port" class="tunnel-input" value="8728" min="1" max="65535">
+            </div>
+            <div class="tunnel-field">
+              <label for="mt-user">Username</label>
+              <input type="text" id="mt-user" class="tunnel-input" placeholder="admin" required autocomplete="off">
+            </div>
+            <div class="tunnel-field">
+              <label for="mt-pass">Password</label>
+              <input type="password" id="mt-pass" class="tunnel-input" placeholder="Password RouterOS" autocomplete="off">
+            </div>
+          </div>
+          <p class="mt-hint">Kredensial hanya dipakai langsung dari PC kasir saat ini dan tidak pernah disimpan ke database.</p>
+          <button type="submit" class="btn btn-primary btn-sm" id="mt-inspect-btn">Hubungkan &amp; Cek Router</button>
+        </form>
+
+        <div id="mt-status-msg" class="mt-alert" role="status" aria-live="polite" hidden></div>
+
+        <div id="mt-apply-section" class="mt-card" hidden>
+          <div class="mt-summary" id="mt-router-summary"></div>
+
+          <form id="mt-apply-form">
+            <div class="mt-grid">
+              <div class="tunnel-field">
+                <label for="mt-server-ip">IP PC Kasir ExaDrop</label>
+                <input type="text" id="mt-server-ip" class="tunnel-input" placeholder="192.168.1.10" required>
+              </div>
+              <div class="tunnel-field">
+                <label for="mt-dns-name">Alias Domain Lokal</label>
+                <input type="text" id="mt-dns-name" class="tunnel-input" value="print.lokal">
+              </div>
+            </div>
+
+            <div id="mt-lease-chips" class="mt-chips"></div>
+
+            <div class="mt-checks">
+              <label class="tunnel-check-inline">
+                <input type="checkbox" id="mt-opt-wg" checked>
+                <span>Tambahkan Walled Garden IP (aman, tidak mengubah rule QRIS/lainnya)</span>
+              </label>
+              <label class="tunnel-check-inline">
+                <input type="checkbox" id="mt-opt-dns" checked>
+                <span>Tambahkan DNS Static alias lokal</span>
+              </label>
+              <label class="tunnel-check-inline">
+                <input type="checkbox" id="mt-opt-dhcp">
+                <span>Jadikan IP PC kasir statis di DHCP Leases</span>
+              </label>
+            </div>
+
+            <div class="tunnel-field" style="margin-top:0.65rem;">
+              <label for="mt-login-mode">Mode <code>hotspot/login.html</code> (via FTP)</label>
+              <select id="mt-login-mode" class="tunnel-input">
+                <option value="inject_button">Tambahkan tombol "Upload File Print" (Aman — tidak merusak QRIS/Trial)</option>
+                <option value="none">Jangan ubah halaman login.html</option>
+                <option value="full_redirect">Redirect penuh ke ExaDrop (backup otomatis dibuat)</option>
+              </select>
+            </div>
+
+            <div class="mt-actions">
+              <button type="submit" class="btn btn-primary btn-sm" id="mt-apply-btn">Terapkan ke MikroTik Sekarang</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" id="mt-restore-btn">Restore Backup login.html</button>
+            </div>
+          </form>
+
+          <ul id="mt-results-list" class="mt-results" hidden></ul>
+        </div>
       </div>
 
-      <div class="guide-step">
-        <h2>3. Alias Domain Lokal (Opsional)</h2>
-        <p>Memudahkan pelanggan mengetik alamat singkat di browser:</p>
-        <pre class="code-block" id="guide-dns-static"></pre>
-        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-dns-static">Salin Perintah</button>
-      </div>
+      <div id="mt-panel-manual" hidden>
+        <div class="guide-step">
+          <h2>1. IP Lokal Server Print</h2>
+          <p>Pastikan PC kasir memakai IP statis (atau DHCP Static Lease di MikroTik):</p>
+          <code class="lan-url-pill" id="guide-server-url" style="font-size:0.9rem;padding:0.3rem 0.6rem;">http://...</code>
+        </div>
 
-      <div class="guide-step" style="margin-bottom:0;">
-        <h2>4. Ganti <code>hotspot/login.html</code> di MikroTik</h2>
-        <p>Upload isi berikut ke folder <code>hotspot/login.html</code> pada menu Files Winbox agar otomatis diarahkan ke halaman upload:</p>
-        <pre class="code-block" id="guide-login-html"></pre>
-        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-login-html">Salin HTML</button>
+        <div class="guide-step">
+          <h2>2. Tambahkan ke Walled Garden IP (Winbox Terminal)</h2>
+          <p>Agar pelanggan bisa membuka halaman upload tanpa login/internet:</p>
+          <pre class="code-block" id="guide-walled-garden"></pre>
+          <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-walled-garden">Salin Perintah</button>
+        </div>
+
+        <div class="guide-step">
+          <h2>3. Alias Domain Lokal (Opsional)</h2>
+          <p>Memudahkan pelanggan mengetik alamat singkat di browser:</p>
+          <pre class="code-block" id="guide-dns-static"></pre>
+          <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-dns-static">Salin Perintah</button>
+        </div>
+
+        <div class="guide-step" style="margin-bottom:0;">
+          <h2>4. Ganti <code>hotspot/login.html</code> di MikroTik</h2>
+          <p>Upload isi berikut ke folder <code>hotspot/login.html</code> pada menu Files Winbox agar otomatis diarahkan ke halaman upload:</p>
+          <pre class="code-block" id="guide-login-html"></pre>
+          <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-login-html">Salin HTML</button>
+        </div>
       </div>
     </div>
     <div class="dialog-footer">
@@ -261,6 +350,7 @@
               <img id="tunnel-qr-img" src="/api/v1/tunnel/qr?target=lan" alt="QR Code upload ExaDrop" width="220" height="220">
             </div>
             <p class="qr-caption" id="qr-caption">Scan dari HP yang terhubung Wi-Fi toko</p>
+            <a class="btn btn-secondary btn-sm" id="print-poster-link" href="/poster-qr?target=lan" target="_blank" rel="noopener" style="margin-top:0.65rem;width:100%;">Cetak Poster QR Meja Kasir</a>
           </div>
         </div>
       </div>

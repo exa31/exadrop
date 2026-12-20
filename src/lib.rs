@@ -5,8 +5,11 @@ pub mod modules;
 pub mod pkg;
 
 use axum::{
-    extract::State, middleware::from_fn_with_state, response::IntoResponse, routing::get, Json,
-    Router,
+    extract::State,
+    middleware::{from_fn, from_fn_with_state},
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -18,8 +21,9 @@ use tower_http::cors::CorsLayer;
 use crate::{
     config::AppConfig,
     modules::{
+        mikrotik::{handler::mikrotik_router, service::MikrotikService},
         print_queue::{
-            handler::{build_print_queue_router, require_cashier_access},
+            handler::{build_print_queue_router, require_cashier_access, require_local_lan_only},
             service::PrintQueueService,
             storage::StorageManager,
         },
@@ -142,9 +146,13 @@ pub fn build_app_full(
         require_cashier_access,
     ));
 
+    let mikrotik_svc = Arc::new(MikrotikService::new(config.shop_name.clone(), config.port));
+    let mikrotik_routes = mikrotik_router(mikrotik_svc).layer(from_fn(require_local_lan_only));
+
     let mut api_routes = Router::new()
         .route("/info", get(api_info_handler))
         .nest("/realtime", realtime_routes)
+        .nest("/mikrotik", mikrotik_routes)
         .nest(
             "/print-queue",
             build_print_queue_router(

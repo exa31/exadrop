@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "exadrop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "exadrop-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "exadrop",

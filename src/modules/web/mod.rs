@@ -20,6 +20,7 @@ const DASHBOARD_CSS: &str = include_str!("../../../static/css/dashboard.css");
 const CUSTOMER_JS: &str = include_str!("../../../static/js/customer.js");
 const DASHBOARD_JS: &str = include_str!("../../../static/js/dashboard.js");
 const LOGO_SVG: &str = include_str!("../../../static/assets/logo.svg");
+const POSTER_QR_HTML: &str = include_str!("../../../static/poster-qr.html");
 
 const BLOCKED_DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <html lang="id">
@@ -99,6 +100,7 @@ pub fn web_router_with_tunnel(tunnel: Option<Arc<TunnelService>>) -> Router {
         .route("/dashboard", get(dashboard_page))
         .route("/kasir", get(dashboard_page))
         .route("/admin", get(dashboard_page))
+        .route("/poster-qr", get(poster_qr_page))
         .route("/assets/logo.svg", get(|| svg_asset(LOGO_SVG)))
         .route("/favicon.ico", get(|| svg_asset(LOGO_SVG)))
         .route("/assets/css/common.css", get(|| css_asset(COMMON_CSS)))
@@ -118,6 +120,28 @@ pub fn web_router_with_tunnel(tunnel: Option<Arc<TunnelService>>) -> Router {
 
 async fn customer_page() -> Html<&'static str> {
     Html(INDEX_HTML)
+}
+
+async fn poster_qr_page(
+    State(tunnel): State<Option<Arc<TunnelService>>>,
+    headers: HeaderMap,
+    connect_info: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
+) -> Response {
+    let peer = connect_info.map(|c| c.0 .0);
+    if !is_public_tunnel_request(&headers, peer) {
+        return Html(POSTER_QR_HTML).into_response();
+    }
+    if let Some(tunnel_svc) = tunnel {
+        if let Some(expected_hash) = tunnel_svc.remote_pin_hash().await {
+            if let Some(cookie_val) = extract_cookie(&headers, CASHIER_COOKIE_NAME) {
+                if secure_eq(&cookie_val, &expected_hash) {
+                    return Html(POSTER_QR_HTML).into_response();
+                }
+            }
+            return (StatusCode::UNAUTHORIZED, Html(PIN_UNLOCK_HTML)).into_response();
+        }
+    }
+    (StatusCode::FORBIDDEN, Html(BLOCKED_DASHBOARD_HTML)).into_response()
 }
 
 async fn dashboard_page(

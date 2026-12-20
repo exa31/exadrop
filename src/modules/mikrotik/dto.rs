@@ -5,6 +5,17 @@ use validator::Validate;
 pub struct DiscoveredRouter {
     pub host: String,
     pub api_port: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Validate)]

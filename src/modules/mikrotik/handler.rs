@@ -23,9 +23,14 @@ pub fn mikrotik_router(service: Arc<MikrotikService>) -> Router {
         .with_state(service)
 }
 
-async fn discover_handler(State(service): State<Arc<MikrotikService>>) -> impl IntoResponse {
-    let routers = service.discover().await;
-    BaseResponse::success(routers, "LAN MikroTik scan completed")
+async fn discover_handler(
+    State(service): State<Arc<MikrotikService>>,
+) -> Result<impl IntoResponse, AppError> {
+    let routers = service.discover().await?;
+    Ok(BaseResponse::success(
+        routers,
+        "LAN MikroTik scan completed",
+    ))
 }
 
 async fn inspect_handler(

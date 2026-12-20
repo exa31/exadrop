@@ -119,7 +119,7 @@ impl MikrotikService {
         }
     }
 
-    pub async fn discover(&self) -> Vec<DiscoveredRouter> {
+    pub async fn discover(&self) -> Result<Vec<DiscoveredRouter>, AppError> {
         discover_mikrotik_routers().await
     }
 

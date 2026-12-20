@@ -9,6 +9,7 @@ use exadrop::{
     modules::{
         mikrotik::{
             client::{encode_word_len, read_word_len, RouterOsClient},
+            discovery::{discover_mikrotik_routers, parse_mndp_packet},
             ftp::parse_pasv_addr,
             service::{inject_exadrop_button_html, EXADROP_HTML_END, EXADROP_HTML_START},
         },
@@ -96,6 +97,60 @@ async fn test_routeros_client_login_command_and_trap() {
     assert!(err.is_err());
 
     server.await.unwrap();
+}
+
+#[test]
+fn test_parse_mndp_tlv_packet() {
+    let mut pkt = vec![0x00, 0x00, 0x00, 0x01];
+    // Type 1: MAC
+    pkt.extend_from_slice(&[0x00, 0x01, 0x00, 0x06, 0xAA, 0xBB, 0xCC, 0x11, 0x22, 0x33]);
+    // Type 5: Identity
+    let id = b"Restubunda";
+    pkt.extend_from_slice(&[0x00, 0x05, 0x00, id.len() as u8]);
+    pkt.extend_from_slice(id);
+    // Type 7: Version
+    let ver = b"6.48.6";
+    pkt.extend_from_slice(&[0x00, 0x07, 0x00, ver.len() as u8]);
+    pkt.extend_from_slice(ver);
+    // Type 12: Board
+    let board = b"hAP lite";
+    pkt.extend_from_slice(&[0x00, 0x0C, 0x00, board.len() as u8]);
+    pkt.extend_from_slice(board);
+    // Type 16: Interface
+    let iface = b"ether1";
+    pkt.extend_from_slice(&[0x00, 0x10, 0x00, iface.len() as u8]);
+    pkt.extend_from_slice(iface);
+    // Type 17: IPv4 192.168.2.2
+    pkt.extend_from_slice(&[0x00, 0x11, 0x00, 0x04, 192, 168, 2, 2]);
+
+    let parsed = parse_mndp_packet(
+        &pkt,
+        std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 2, 99)),
+    )
+    .expect("should parse valid MNDP packet");
+
+    assert_eq!(parsed.host, "192.168.2.2");
+    assert_eq!(parsed.identity.as_deref(), Some("Restubunda"));
+    assert_eq!(parsed.mac.as_deref(), Some("AA:BB:CC:11:22:33"));
+    assert_eq!(parsed.version.as_deref(), Some("6.48.6"));
+    assert_eq!(parsed.board.as_deref(), Some("hAP lite"));
+    assert_eq!(parsed.interface.as_deref(), Some("ether1"));
+    assert_eq!(parsed.source, "mndp");
+
+    // Reject too-short or empty TLV packets
+    assert!(parse_mndp_packet(&[0, 1], "127.0.0.1".parse().unwrap()).is_none());
+    assert!(parse_mndp_packet(&[0, 0, 0, 0], "127.0.0.1".parse().unwrap()).is_none());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_discover_mikrotik_wifi_smoke() {
+    let found = discover_mikrotik_routers().await.expect("discover failed");
+    assert!(
+        !found.is_empty(),
+        "Expected at least one MikroTik router on local Wi-Fi"
+    );
+    assert!(found.iter().any(|r| r.host == "192.168.2.2"));
 }
 
 #[test]

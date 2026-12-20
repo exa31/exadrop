@@ -927,14 +927,24 @@
       const body = await apiJson("/api/v1/mikrotik/discover");
       const list = body && Array.isArray(body.data) ? body.data : [];
       if (list.length === 0) {
-        setMtStatus("Tidak ditemukan MikroTik dengan port API 8728 terbuka. Masukkan IP manual di bawah.", "");
+        setMtStatus(
+          "Tidak ditemukan MikroTik. Di macOS, pastikan izin aktif di System Settings → Privacy & Security → Local Network → ExaDrop, lalu pastikan API (8728) / MNDP aktif di router.",
+          ""
+        );
       } else {
         setMtStatus("Ditemukan " + list.length + " router MikroTik. Klik IP untuk mengisi otomatis.", "success");
         for (const r of list) {
           const chip = document.createElement("button");
           chip.type = "button";
           chip.className = "btn btn-primary btn-sm";
-          chip.textContent = r.host + ":" + r.api_port;
+          const details = [r.board, r.version].filter(Boolean).join(" • ");
+          if (r.identity) {
+            chip.textContent = r.identity + " • " + r.host + (details ? " (" + details + ")" : "");
+          } else {
+            chip.textContent = r.host + ":" + r.api_port;
+          }
+          const tipParts = [r.source ? "Source: " + r.source : "", r.mac ? "MAC: " + r.mac : "", r.interface ? "Iface: " + r.interface : ""].filter(Boolean);
+          if (tipParts.length > 0) chip.title = tipParts.join(" | ");
           chip.addEventListener("click", () => {
             mtHostInput.value = r.host;
             mtPortInput.value = String(r.api_port);

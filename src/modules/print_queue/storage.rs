@@ -220,24 +220,40 @@ pub fn build_content_disposition(disposition: &str, filename: &str) -> String {
 }
 
 /// Detects the machine's primary LAN IPv4 address without sending any network traffic.
-/// Works 100% offline using the local routing table.
+/// Works 100% offline using the local routing table, falling back to `if_addrs`.
 pub fn detect_local_ipv4() -> Option<String> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    for target in [
-        "192.168.88.1:80",
-        "10.255.255.255:80",
-        "192.168.1.1:80",
-        "8.8.8.8:80",
-    ] {
-        if socket.connect(target).is_ok() {
-            if let Ok(local_addr) = socket.local_addr() {
-                let ip = local_addr.ip();
-                if ip.is_ipv4() && !ip.is_loopback() && !ip.is_unspecified() {
-                    return Some(ip.to_string());
+    if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
+        for target in [
+            "192.168.88.1:80",
+            "10.255.255.255:80",
+            "192.168.1.1:80",
+            "8.8.8.8:80",
+        ] {
+            if socket.connect(target).is_ok() {
+                if let Ok(local_addr) = socket.local_addr() {
+                    let ip = local_addr.ip();
+                    if ip.is_ipv4() && !ip.is_loopback() && !ip.is_unspecified() {
+                        return Some(ip.to_string());
+                    }
                 }
             }
         }
     }
+
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let if_addrs::IfAddr::V4(v4) = iface.addr {
+                let mask = u32::from(v4.netmask);
+                if mask != u32::MAX && !v4.ip.is_link_local() && !v4.ip.is_unspecified() {
+                    return Some(v4.ip.to_string());
+                }
+            }
+        }
+    }
+
     None
 }
 

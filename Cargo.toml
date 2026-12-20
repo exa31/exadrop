@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "exadrop"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 default-run = "exadrop-server"
 description = "ExaDrop — Offline-first LAN Print & Captive Portal Upload Server (Axum + SQLite)"
@@ -54,6 +54,8 @@ hex = "0.4.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 flate2 = "1.0"
 tar = "0.4"
+if-addrs = "0.13"
+socket2 = { version = "0.5", features = ["all"] }
 
 [dev-dependencies]
 tokio-test = "0.4.4"

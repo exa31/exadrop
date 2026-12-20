@@ -8,7 +8,10 @@ use exadrop::{
     database::sqlite::{create_sqlite_pool, revert_last_migration, run_migrations},
     modules::{
         print_queue::{service::PrintQueueService, storage::StorageManager},
-        tunnel::{process::parse_trycloudflare_url, service::TunnelService},
+        tunnel::{
+            process::parse_trycloudflare_url,
+            service::{build_wifi_qr_payload, TunnelService},
+        },
     },
     pkg::{
         realtime::RealtimeHub,
@@ -75,6 +78,22 @@ fn multipart_body(boundary: &str, customer_name: &str, filename: &str, bytes: &[
     body.extend_from_slice(bytes);
     body.extend_from_slice(format!("\r\n--{b}--\r\n", b = boundary).as_bytes());
     body
+}
+
+#[test]
+fn test_build_wifi_qr_payload_escaping() {
+    assert_eq!(
+        build_wifi_qr_payload("PRINT-EXADROP", None),
+        "WIFI:T:nopass;S:PRINT-EXADROP;;"
+    );
+    assert_eq!(
+        build_wifi_qr_payload("Toko;A:B,C", Some("pw;1:2")),
+        "WIFI:T:WPA;S:Toko\\;A\\:B\\,C;P:pw\\;1\\:2;;"
+    );
+    assert_eq!(
+        build_wifi_qr_payload("   ", Some("  ")),
+        "WIFI:T:nopass;S:PRINT-EXADROP;;"
+    );
 }
 
 #[test]
@@ -247,6 +266,22 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_open_upload() {
     )
     .unwrap();
     assert!(svg_text.contains("<svg"));
+
+    // 2b. Offline Wi-Fi auto-connect QR and domain (print.lokal) QR endpoints work locally
+    for qr_uri in [
+        "/api/v1/tunnel/qr?target=wifi&ssid=PRINT-EXADROP",
+        "/api/v1/tunnel/qr?target=domain&text=http%3A%2F%2Fprint.lokal%3A8080",
+    ] {
+        let r = app
+            .clone()
+            .oneshot(Request::builder().uri(qr_uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{} must be 200 OK", qr_uri);
+        let body =
+            String::from_utf8(to_bytes(r.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(body.contains("<svg"), "{} must return SVG", qr_uri);
+    }
 
     // 3. Public tunnel requests (CF-Connecting-IP):
     // - / and /config are allowed

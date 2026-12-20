@@ -6,7 +6,7 @@ use crate::{
     constants::codes::{CODE_TUNNEL_BINARY_MISSING, CODE_TUNNEL_INVALID_CONFIG},
     modules::tunnel::{
         dto::{
-            is_valid_tunnel_mode, InstallCloudflaredResponse, TunnelSettingsView,
+            is_valid_tunnel_mode, InstallCloudflaredResponse, QrQuery, TunnelSettingsView,
             TunnelStatusResponse, UpdateTunnelSettingsRequest, MODE_CLOUDFLARE_NAMED,
             MODE_CLOUDFLARE_QUICK, MODE_CUSTOM, MODE_OFF,
         },
@@ -293,16 +293,53 @@ impl TunnelService {
     }
 
     pub async fn generate_qr_svg(&self, target: Option<&str>) -> Result<String, AppError> {
-        let url = match target.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-            Some("tunnel") | Some("online") => self
+        self.generate_qr_svg_from_query(&QrQuery {
+            target: target.map(str::to_string),
+            ..Default::default()
+        })
+        .await
+    }
+
+    pub async fn generate_qr_svg_from_query(&self, query: &QrQuery) -> Result<String, AppError> {
+        let mode = query
+            .target
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+
+        let payload = match mode.as_str() {
+            "wifi" => {
+                let ssid = query.ssid.as_deref().unwrap_or("PRINT-EXADROP");
+                build_wifi_qr_payload(ssid, query.password.as_deref())
+            }
+            "domain" | "custom" => {
+                let custom = query
+                    .text
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| {
+                        !s.is_empty()
+                            && s.len() <= 256
+                            && (s.starts_with("http://") || s.starts_with("https://"))
+                    })
+                    .map(str::to_string);
+                custom.unwrap_or_else(|| {
+                    if self.local_port == 80 {
+                        "http://print.lokal".to_string()
+                    } else {
+                        format!("http://print.lokal:{}", self.local_port)
+                    }
+                })
+            }
+            "tunnel" | "online" => self
                 .active_public_url()
                 .await
                 .unwrap_or_else(|| self.lan_url.clone()),
             _ => self.lan_url.clone(),
         };
 
-        let code = QrCode::new(url.as_bytes()).map_err(|e| {
-            AppError::internal(format!("Failed to generate QR code for URL: {}", e))
+        let code = QrCode::new(payload.as_bytes()).map_err(|e| {
+            AppError::internal(format!("Failed to generate QR code for payload: {}", e))
         })?;
 
         let svg_xml = code
@@ -314,6 +351,42 @@ impl TunnelService {
             .build();
 
         Ok(svg_xml)
+    }
+}
+
+/// Escapes special characters per the standard ZXing `WIFI:` QR code specification.
+fn escape_wifi_qr_field(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_control() {
+            continue;
+        }
+        if matches!(ch, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Builds a standard Wi-Fi auto-connect QR string (`WIFI:T:nopass;S:...;;` or `WPA`).
+pub fn build_wifi_qr_payload(ssid: &str, password: Option<&str>) -> String {
+    let clean_ssid: String = ssid
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(32)
+        .collect();
+    let final_ssid = if clean_ssid.is_empty() {
+        "PRINT-EXADROP"
+    } else {
+        clean_ssid.as_str()
+    };
+    let esc_ssid = escape_wifi_qr_field(final_ssid);
+    let clean_pw = password.map(str::trim).filter(|s| !s.is_empty());
+    match clean_pw {
+        Some(pw) => format!("WIFI:T:WPA;S:{};P:{};;", esc_ssid, escape_wifi_qr_field(pw)),
+        None => format!("WIFI:T:nopass;S:{};;", esc_ssid),
     }
 }
 

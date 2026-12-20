@@ -9,47 +9,83 @@
   <style>
     body {
       background-color: #e2e8f0;
-      padding: 1.5rem 1rem 3rem;
+      padding: 1.25rem 1rem 3rem;
     }
     .poster-toolbar {
-      max-width: 520px;
+      max-width: 760px;
       margin: 0 auto 1rem;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 0.85rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .poster-toolbar-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 0.625rem 0.875rem;
     }
     .poster-tabs {
-      display: inline-flex;
+      display: flex;
+      flex-wrap: wrap;
       gap: 0.35rem;
     }
+    .poster-inputs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.6rem;
+    }
+    .poster-field label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 0.2rem;
+    }
+    .poster-field input {
+      width: 100%;
+      min-height: 36px;
+      padding: 0.35rem 0.6rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: #0f172a;
+      background: #f8fafc;
+    }
+    .poster-note {
+      margin: 0;
+      font-size: 0.78rem;
+      color: #475569;
+    }
     .poster-sheet {
-      max-width: 520px;
+      max-width: 760px;
       margin: 0 auto;
       background: #ffffff;
       border: 3px solid #1d4ed8;
       border-radius: 24px;
-      padding: 2rem 1.75rem;
+      padding: 1.75rem 1.75rem 1.5rem;
       text-align: center;
       box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    }
+    .poster-sheet.is-single {
+      max-width: 520px;
     }
     .poster-brand {
       display: inline-flex;
       align-items: center;
       gap: 0.75rem;
-      margin-bottom: 1rem;
+      margin-bottom: 0.6rem;
     }
     .poster-brand img {
       border-radius: 14px;
     }
     .poster-shop {
       margin: 0;
-      font-size: 1.5rem;
+      font-size: 1.55rem;
       font-weight: 800;
       color: #0f172a;
       line-height: 1.2;
@@ -63,77 +99,122 @@
       text-align: left;
     }
     .poster-headline {
-      margin: 0.5rem 0 0.25rem;
+      margin: 0.25rem 0 0.25rem;
       font-size: 1.65rem;
       font-weight: 800;
       color: #0f172a;
     }
     .poster-sub {
       margin: 0 0 1.25rem;
-      font-size: 1rem;
+      font-size: 0.98rem;
       color: #334155;
+    }
+    .poster-qr-duo {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.15rem;
+    }
+    .poster-qr-card {
+      border: 2px solid #cbd5e1;
+      border-radius: 18px;
+      padding: 1rem 0.85rem;
+      background: #f8fafc;
+    }
+    .poster-qr-card.is-accent {
+      border-color: #93c5fd;
+      background: #eff6ff;
+    }
+    .poster-step-badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: #ffffff;
+      background: #1d4ed8;
+      margin-bottom: 0.65rem;
     }
     .poster-qr-frame {
       display: inline-flex;
-      padding: 1rem;
-      border: 2px solid #cbd5e1;
-      border-radius: 20px;
+      padding: 0.65rem;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
       background: #ffffff;
-      margin-bottom: 1rem;
+      margin-bottom: 0.65rem;
     }
     .poster-qr-frame img {
       display: block;
+      width: 220px;
+      height: 220px;
+    }
+    .poster-sheet.is-single .poster-qr-frame img {
       width: 280px;
       height: 280px;
     }
+    .poster-card-title {
+      margin: 0 0 0.25rem;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
     .poster-mode-pill {
       display: inline-block;
-      padding: 0.3rem 0.85rem;
+      padding: 0.25rem 0.75rem;
       border-radius: 999px;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 700;
       background: #eff6ff;
       color: #1d4ed8;
       border: 1.5px solid #93c5fd;
-      margin-bottom: 0.85rem;
+      margin-bottom: 0.75rem;
     }
     .poster-url {
       display: block;
       font-family: var(--font-mono);
-      font-size: 1rem;
+      font-size: 0.9rem;
       font-weight: 700;
       color: #0f172a;
-      background: #f1f5f9;
+      background: #ffffff;
       border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      padding: 0.55rem 0.75rem;
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
       word-break: break-all;
-      margin-bottom: 1.25rem;
+      margin-top: 0.35rem;
+    }
+    .poster-single-wrap {
+      margin-bottom: 1.15rem;
     }
     .poster-steps {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 0.625rem;
+      gap: 0.6rem;
       text-align: center;
     }
     .poster-step {
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 12px;
-      padding: 0.65rem 0.45rem;
-      font-size: 0.82rem;
+      padding: 0.6rem 0.45rem;
+      font-size: 0.8rem;
       color: #334155;
     }
     .poster-step strong {
       display: block;
       font-size: 1rem;
       color: #1d4ed8;
-      margin-bottom: 0.15rem;
+      margin-bottom: 0.1rem;
     }
     .poster-foot {
-      margin: 1.25rem 0 0;
+      margin: 1rem 0 0;
       font-size: 0.78rem;
       color: #64748b;
+    }
+    @media (max-width: 660px) {
+      .poster-inputs,
+      .poster-qr-duo {
+        grid-template-columns: 1fr;
+      }
     }
     @media print {
       body {
@@ -145,43 +226,95 @@
       }
       .poster-sheet {
         box-shadow: none;
-        margin: 1cm auto;
+        margin: 0.6cm auto;
+        break-inside: avoid;
       }
     }
   </style>
 </head>
 <body>
   <div class="poster-toolbar">
-    <div class="poster-tabs" role="group" aria-label="Pilih target QR">
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-lan">QR Wi-Fi Lokal</button>
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-online">QR Paket Data</button>
+    <div class="poster-toolbar-row">
+      <div class="poster-tabs" role="group" aria-label="Pilih mode poster QR">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-duo">2-in-1 (Wi-Fi + Upload)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-wifi">QR Wi-Fi Saja</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-domain">QR Link Lokal</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-online">QR Paket Data</button>
+      </div>
+      <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-print">Cetak Poster</button>
+        <a href="#" class="btn btn-secondary btn-sm" id="btn-dl-svg" download="exadrop-qr.svg">Download SVG</a>
+        <a href="/dashboard" class="btn btn-ghost btn-sm">Kembali</a>
+      </div>
     </div>
-    <div style="display:flex;gap:0.4rem;">
-      <button type="button" class="btn btn-primary btn-sm" id="btn-print">Cetak Poster</button>
-      <a href="/dashboard" class="btn btn-ghost btn-sm">Kembali</a>
+
+    <div class="poster-inputs">
+      <div class="poster-field">
+        <label for="in-shop">Nama Toko</label>
+        <input type="text" id="in-shop" maxlength="60" value="ExaDrop Print Center">
+      </div>
+      <div class="poster-field">
+        <label for="in-ssid">Nama Wi-Fi Print (SSID)</label>
+        <input type="text" id="in-ssid" maxlength="32" value="PRINT-EXADROP">
+      </div>
+      <div class="poster-field">
+        <label for="in-url">Alamat Upload Lokal</label>
+        <input type="text" id="in-url" maxlength="120" value="http://print.lokal:8080">
+      </div>
+    </div>
+
+    <div class="poster-toolbar-row">
+      <p class="poster-note" id="poster-note">Tips: Pakai <code>http://print.lokal:8080</code> supaya poster tidak perlu dicetak ulang saat pindah PC server!</p>
+      <div style="display:flex;gap:0.35rem;">
+        <button type="button" class="btn btn-ghost btn-sm" id="use-domain-btn">Pakai print.lokal</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="use-ip-btn">Pakai IP PC Ini</button>
+      </div>
     </div>
   </div>
 
-  <article class="poster-sheet">
+  <article class="poster-sheet" id="poster-sheet">
     <div class="poster-brand">
       <img src="/assets/logo.svg" alt="ExaDrop" width="52" height="52">
       <div>
         <h1 class="poster-shop" id="poster-shop">ExaDrop Print Center</h1>
-        <p class="poster-tag">Kirim File Print Instan</p>
+        <p class="poster-tag">Kirim File Print Instan — Tanpa Kuota</p>
       </div>
     </div>
 
     <h2 class="poster-headline">Scan QR Untuk Kirim File</h2>
-    <p class="poster-sub" id="poster-sub">Cukup arahkan kamera HP — tidak perlu install aplikasi.</p>
+    <p class="poster-sub" id="poster-sub">Cukup arahkan kamera HP — tidak perlu install aplikasi atau login.</p>
 
-    <div class="poster-qr-frame">
-      <img id="poster-qr" src="/api/v1/tunnel/qr?target=lan" alt="QR Code Upload ExaDrop" width="280" height="280">
+    <!-- 2-in-1 Duo Mode -->
+    <div class="poster-qr-duo" id="view-duo">
+      <div class="poster-qr-card">
+        <span class="poster-step-badge">LANGKAH 1</span>
+        <div class="poster-qr-frame">
+          <img id="duo-qr-wifi" src="/api/v1/tunnel/qr?target=wifi&ssid=PRINT-EXADROP" alt="QR Konek Wi-Fi Print" width="220" height="220">
+        </div>
+        <h3 class="poster-card-title">Hubungkan Wi-Fi Gratis</h3>
+        <code class="poster-url" id="duo-ssid-label">PRINT-EXADROP</code>
+      </div>
+
+      <div class="poster-qr-card is-accent">
+        <span class="poster-step-badge">LANGKAH 2</span>
+        <div class="poster-qr-frame">
+          <img id="duo-qr-upload" src="/api/v1/tunnel/qr?target=domain&text=http%3A%2F%2Fprint.lokal%3A8080" alt="QR Buka Halaman Upload" width="220" height="220">
+        </div>
+        <h3 class="poster-card-title" id="duo-upload-title">Buka Halaman Upload</h3>
+        <code class="poster-url" id="duo-url-label">http://print.lokal:8080</code>
+      </div>
     </div>
 
-    <div>
-      <span class="poster-mode-pill" id="poster-mode-pill">Jalur Wi-Fi Lokal (Tanpa Kuota)</span>
+    <!-- Single QR Mode -->
+    <div class="poster-single-wrap" id="view-single" hidden>
+      <div class="poster-qr-frame">
+        <img id="single-qr" src="/api/v1/tunnel/qr?target=domain&text=http%3A%2F%2Fprint.lokal%3A8080" alt="QR Code Upload ExaDrop" width="280" height="280">
+      </div>
+      <div>
+        <span class="poster-mode-pill" id="single-pill">Jalur Wi-Fi Toko (Tanpa Kuota)</span>
+      </div>
+      <code class="poster-url" id="single-url" style="max-width:420px;margin:0 auto;">http://print.lokal:8080</code>
     </div>
-    <code class="poster-url" id="poster-url">http://...</code>
 
     <div class="poster-steps">
       <div class="poster-step"><strong>1</strong>Scan QR pakai Kamera HP</div>
@@ -195,45 +328,153 @@
   <script>
     (function () {
       const params = new URLSearchParams(window.location.search);
-      let target = params.get("target") === "tunnel" ? "tunnel" : "lan";
+      const initialTarget = params.get("target");
+      let mode =
+        initialTarget === "tunnel"
+          ? "online"
+          : initialTarget === "wifi"
+          ? "wifi"
+          : initialTarget === "lan" || initialTarget === "domain"
+          ? "domain"
+          : "duo";
       let lanUrl = window.location.origin;
+      let domainUrl = "http://print.lokal:8080";
       let publicUrl = null;
 
-      const btnLan = document.getElementById("btn-lan");
+      const sheet = document.getElementById("poster-sheet");
+      const viewDuo = document.getElementById("view-duo");
+      const viewSingle = document.getElementById("view-single");
+      const btnDuo = document.getElementById("btn-duo");
+      const btnWifi = document.getElementById("btn-wifi");
+      const btnDomain = document.getElementById("btn-domain");
       const btnOnline = document.getElementById("btn-online");
       const btnPrint = document.getElementById("btn-print");
+      const btnDlSvg = document.getElementById("btn-dl-svg");
+      const useDomainBtn = document.getElementById("use-domain-btn");
+      const useIpBtn = document.getElementById("use-ip-btn");
+
+      const inShop = document.getElementById("in-shop");
+      const inSsid = document.getElementById("in-ssid");
+      const inUrl = document.getElementById("in-url");
+
       const shopEl = document.getElementById("poster-shop");
       const subEl = document.getElementById("poster-sub");
-      const qrEl = document.getElementById("poster-qr");
-      const pillEl = document.getElementById("poster-mode-pill");
-      const urlEl = document.getElementById("poster-url");
+      const noteEl = document.getElementById("poster-note");
+      const duoQrWifi = document.getElementById("duo-qr-wifi");
+      const duoQrUpload = document.getElementById("duo-qr-upload");
+      const duoSsidLabel = document.getElementById("duo-ssid-label");
+      const duoUploadTitle = document.getElementById("duo-upload-title");
+      const duoUrlLabel = document.getElementById("duo-url-label");
+      const singleQr = document.getElementById("single-qr");
+      const singlePill = document.getElementById("single-pill");
+      const singleUrl = document.getElementById("single-url");
+
+      function wifiQrSrc(ssid) {
+        return "/api/v1/tunnel/qr?target=wifi&ssid=" + encodeURIComponent(ssid || "PRINT-EXADROP");
+      }
+
+      function domainQrSrc(url) {
+        return "/api/v1/tunnel/qr?target=domain&text=" + encodeURIComponent(url || domainUrl);
+      }
 
       function render() {
-        const useOnline = target === "tunnel" && Boolean(publicUrl);
-        btnLan.className = "btn btn-sm " + (useOnline ? "btn-secondary" : "btn-primary");
-        btnOnline.className = "btn btn-sm " + (useOnline ? "btn-primary" : "btn-secondary");
-        qrEl.src = "/api/v1/tunnel/qr?target=" + (useOnline ? "tunnel" : "lan") + "&t=" + Date.now();
-        if (useOnline) {
-          pillEl.textContent = "Scan Langsung — Tanpa Pindah Wi-Fi (Paket Data)";
-          subEl.textContent = "Bisa langsung dari 4G/5G atau Wi-Fi mana saja!";
-          urlEl.textContent = publicUrl;
+        const shop = inShop.value.trim() || "ExaDrop Print Center";
+        const ssid = inSsid.value.trim() || "PRINT-EXADROP";
+        const localAddr = inUrl.value.trim() || domainUrl;
+        const ts = "&t=" + Date.now();
+
+        shopEl.textContent = shop;
+
+        btnDuo.className = "btn btn-sm " + (mode === "duo" ? "btn-primary" : "btn-secondary");
+        btnWifi.className = "btn btn-sm " + (mode === "wifi" ? "btn-primary" : "btn-secondary");
+        btnDomain.className = "btn btn-sm " + (mode === "domain" ? "btn-primary" : "btn-secondary");
+        btnOnline.className = "btn btn-sm " + (mode === "online" ? "btn-primary" : "btn-secondary");
+
+        if (mode === "duo") {
+          sheet.classList.remove("is-single");
+          viewDuo.hidden = false;
+          viewSingle.hidden = true;
+          duoQrWifi.src = wifiQrSrc(ssid) + ts;
+          duoSsidLabel.textContent = ssid + " (Tanpa Password)";
+          if (publicUrl) {
+            duoQrUpload.src = "/api/v1/tunnel/qr?target=tunnel" + ts;
+            duoUploadTitle.textContent = "Buka Upload (Online / Lokal)";
+            duoUrlLabel.textContent = publicUrl;
+          } else {
+            duoQrUpload.src = domainQrSrc(localAddr) + ts;
+            duoUploadTitle.textContent = "Buka Halaman Upload";
+            duoUrlLabel.textContent = localAddr;
+          }
+          subEl.textContent = "Scan Langkah 1 untuk konek Wi-Fi, lalu Scan Langkah 2 jika halaman upload belum terbuka otomatis.";
+          btnDlSvg.href = domainQrSrc(publicUrl || localAddr);
+          btnDlSvg.setAttribute("download", "exadrop-upload-qr.svg");
         } else {
-          pillEl.textContent = "Jalur Wi-Fi Toko (Gratis / Tanpa Kuota)";
-          subEl.textContent = "Hubungkan ke Wi-Fi toko lalu scan QR atau ketik alamat:";
-          urlEl.textContent = lanUrl;
+          sheet.classList.add("is-single");
+          viewDuo.hidden = true;
+          viewSingle.hidden = false;
+          if (mode === "wifi") {
+            const src = wifiQrSrc(ssid);
+            singleQr.src = src + ts;
+            singlePill.textContent = "Scan Kamera HP — Konek Wi-Fi Otomatis";
+            singleUrl.textContent = ssid + " (Tanpa Password)";
+            subEl.textContent = "Otomatis terhubung ke Wi-Fi print & membuka halaman upload.";
+            btnDlSvg.href = src;
+            btnDlSvg.setAttribute("download", "exadrop-wifi-qr.svg");
+          } else if (mode === "online" && publicUrl) {
+            const src = "/api/v1/tunnel/qr?target=tunnel";
+            singleQr.src = src + ts;
+            singlePill.textContent = "Scan Langsung — Tanpa Pindah Wi-Fi (Paket Data)";
+            singleUrl.textContent = publicUrl;
+            subEl.textContent = "Bisa langsung dari 4G/5G atau Wi-Fi mana saja!";
+            btnDlSvg.href = src;
+            btnDlSvg.setAttribute("download", "exadrop-online-qr.svg");
+          } else {
+            const src = domainQrSrc(localAddr);
+            singleQr.src = src + ts;
+            singlePill.textContent = "Jalur Wi-Fi Toko (Gratis / Tanpa Kuota)";
+            singleUrl.textContent = localAddr;
+            subEl.textContent =
+              mode === "online" && !publicUrl
+                ? "Mode Online belum aktif — menampilkan QR lokal sebagai cadangan."
+                : "Hubungkan ke Wi-Fi toko lalu scan QR atau ketik alamat berikut:";
+            btnDlSvg.href = src;
+            btnDlSvg.setAttribute("download", "exadrop-lokal-qr.svg");
+          }
+        }
+
+        if (mode === "online" && !publicUrl) {
+          noteEl.textContent = "Mode Online belum diaktifkan. Buka tombol 'Mode Online' di Dashboard untuk mengaktifkan QR paket data.";
+        } else {
+          noteEl.textContent = "Tips: Pakai http://print.lokal:8080 supaya poster tidak perlu dicetak ulang saat pindah PC server!";
         }
       }
 
-      btnLan.addEventListener("click", () => { target = "lan"; render(); });
-      btnOnline.addEventListener("click", () => { target = "tunnel"; render(); });
+      btnDuo.addEventListener("click", () => { mode = "duo"; render(); });
+      btnWifi.addEventListener("click", () => { mode = "wifi"; render(); });
+      btnDomain.addEventListener("click", () => { mode = "domain"; render(); });
+      btnOnline.addEventListener("click", () => { mode = "online"; render(); });
       btnPrint.addEventListener("click", () => window.print());
+      useDomainBtn.addEventListener("click", () => { inUrl.value = domainUrl; render(); });
+      useIpBtn.addEventListener("click", () => { inUrl.value = lanUrl; render(); });
+
+      let timer = null;
+      for (const inp of [inShop, inSsid, inUrl]) {
+        inp.addEventListener("input", () => {
+          if (timer) window.clearTimeout(timer);
+          timer = window.setTimeout(render, 180);
+        });
+      }
 
       fetch("/api/v1/print-queue/config")
         .then((r) => (r.ok ? r.json() : null))
         .then((body) => {
           if (body && body.data) {
-            if (body.data.shop_name) shopEl.textContent = body.data.shop_name;
+            if (body.data.shop_name) inShop.value = body.data.shop_name;
             if (body.data.local_url) lanUrl = body.data.local_url;
+            if (body.data.port) {
+              domainUrl = Number(body.data.port) === 80 ? "http://print.lokal" : "http://print.lokal:" + body.data.port;
+              inUrl.value = domainUrl;
+            }
             if (body.data.public_url) publicUrl = body.data.public_url;
           }
           render();

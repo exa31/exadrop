@@ -59,9 +59,12 @@ pub struct VerifyPinRequest {
     pub pin: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct QrQuery {
     pub target: Option<String>,
+    pub ssid: Option<String>,
+    pub password: Option<String>,
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

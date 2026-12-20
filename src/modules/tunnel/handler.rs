@@ -90,7 +90,7 @@ async fn get_qr_handler(
     State(service): State<Arc<TunnelService>>,
     Query(query): Query<QrQuery>,
 ) -> Result<Response, AppError> {
-    let svg = service.generate_qr_svg(query.target.as_deref()).await?;
+    let svg = service.generate_qr_svg_from_query(&query).await?;
     Ok((
         StatusCode::OK,
         [

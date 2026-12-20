@@ -8,7 +8,8 @@ use crate::{
                 ApplyStepResult, DhcpLeaseInfo, DiscoveredRouter, HotspotInfo,
                 MikrotikApplyRequest, MikrotikApplyResponse, MikrotikConnectRequest,
                 MikrotikInspectResponse, MikrotikRemoveVirtualApRequest,
-                MikrotikRemoveVirtualApResponse, MikrotikRestoreRequest, WirelessInterfaceInfo,
+                MikrotikRemoveVirtualApResponse, MikrotikRestoreRequest,
+                MikrotikSwitchServerRequest, WirelessInterfaceInfo,
             },
             ftp::FtpClient,
         },
@@ -62,6 +63,29 @@ pub fn parse_subnet_prefix(input: Option<&str>) -> Result<String, AppError> {
         octets.push(octet);
     }
     Ok(format!("{}.{}.{}", octets[0], octets[1], octets[2]))
+}
+
+/// Builds the portal redirect URL, preferring the local DNS alias (e.g. `http://print.lokal:8080`)
+/// when static DNS is enabled so switching active cashier PCs never requires re-uploading HTML via FTP.
+pub fn build_portal_url(
+    add_dns_static: bool,
+    dns_name: Option<&str>,
+    server_ip: &str,
+    server_port: u16,
+) -> String {
+    let host = if add_dns_static {
+        dns_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("print.lokal")
+    } else {
+        server_ip.trim()
+    };
+    if server_port == 80 {
+        format!("http://{}", host)
+    } else {
+        format!("http://{}:{}", host, server_port)
+    }
 }
 
 /// Resolves the isolated Hotspot HTML directory name on MikroTik, preserving `flash/` if used.
@@ -369,11 +393,12 @@ impl MikrotikService {
         let ftp_port = req.ftp_port.unwrap_or(21);
         let server_ip = req.server_ip.trim();
         let server_port = req.server_port.unwrap_or(self.server_port);
-        let exadrop_url = if server_port == 80 {
-            format!("http://{}", server_ip)
-        } else {
-            format!("http://{}:{}", server_ip, server_port)
-        };
+        let portal_url = build_portal_url(
+            req.add_dns_static,
+            req.dns_name.as_deref(),
+            server_ip,
+            server_port,
+        );
 
         let mut client = RouterOsClient::connect(&req.host, port).await?;
         client.login(&req.username, &req.password).await?;
@@ -381,8 +406,21 @@ impl MikrotikService {
         let mut steps = Vec::new();
         let setup_mode = req.setup_mode.trim().to_ascii_lowercase();
 
-        // 1. Static DNS Alias
+        // 1. Static DNS Alias (+ ensure MikroTik DNS remote requests enabled)
         if req.add_dns_static {
+            let dns_cfg = client
+                .command(&["/ip/dns/print".into()])
+                .await
+                .unwrap_or_default();
+            let remote_on = dns_cfg
+                .first()
+                .and_then(|r| r.get("allow-remote-requests"))
+                .is_some_and(|v| v == "true");
+            if !remote_on {
+                let _ = client
+                    .command(&["/ip/dns/set".into(), "=allow-remote-requests=yes".into()])
+                    .await;
+            }
             let dns_name = req
                 .dns_name
                 .as_deref()
@@ -498,7 +536,7 @@ impl MikrotikService {
                 ftp_port,
                 server_ip,
                 server_port,
-                &exadrop_url,
+                &portal_url,
                 &mut steps,
             )
             .await?;
@@ -620,9 +658,9 @@ impl MikrotikService {
                                     .as_deref()
                                     .map(|b| String::from_utf8_lossy(b).into_owned())
                                     .unwrap_or_default();
-                                inject_exadrop_button_html(&orig_str, &exadrop_url, &self.shop_name)
+                                inject_exadrop_button_html(&orig_str, &portal_url, &self.shop_name)
                             } else {
-                                build_redirect_login_html(&exadrop_url, &self.shop_name)
+                                build_redirect_login_html(&portal_url, &self.shop_name)
                             };
 
                             ftp.upload_file(&login_path, new_html.as_bytes()).await?;
@@ -671,12 +709,289 @@ impl MikrotikService {
         tracing::info!(
             host = %req.host,
             server_ip = %server_ip,
+            portal_url = %portal_url,
             setup_mode = %setup_mode,
             steps = steps.len(),
             "Applied ExaDrop setup to MikroTik router"
         );
 
-        Ok(MikrotikApplyResponse { steps, exadrop_url })
+        Ok(MikrotikApplyResponse {
+            steps,
+            exadrop_url: portal_url,
+        })
+    }
+
+    /// Quickly points an already-configured MikroTik router to a different cashier PC IP
+    /// via RouterOS API only (no FTP upload, no Wi-Fi/Hotspot recreation).
+    pub async fn switch_server(
+        &self,
+        req: &MikrotikSwitchServerRequest,
+    ) -> Result<MikrotikApplyResponse, AppError> {
+        let port = req.port.unwrap_or(8728);
+        let server_ip = req.server_ip.trim();
+        let server_port = req.server_port.unwrap_or(self.server_port);
+        let dns_name = req
+            .dns_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("print.lokal");
+        let portal_url = build_portal_url(true, Some(dns_name), server_ip, server_port);
+
+        let mut client = RouterOsClient::connect(&req.host, port).await?;
+        client.login(&req.username, &req.password).await?;
+
+        let mut steps = Vec::new();
+
+        // 1. Ensure DNS remote requests enabled + update Static DNS alias
+        let dns_cfg = client
+            .command(&["/ip/dns/print".into()])
+            .await
+            .unwrap_or_default();
+        let remote_on = dns_cfg
+            .first()
+            .and_then(|r| r.get("allow-remote-requests"))
+            .is_some_and(|v| v == "true");
+        if !remote_on {
+            let _ = client
+                .command(&["/ip/dns/set".into(), "=allow-remote-requests=yes".into()])
+                .await;
+        }
+        let dns_rows = client
+            .command(&["/ip/dns/static/print".into()])
+            .await
+            .unwrap_or_default();
+        let matched_dns = dns_rows.iter().find(|r| {
+            r.get("comment").map(String::as_str) == Some(EXADROP_DNS_COMMENT)
+                || r.get("name").map(String::as_str) == Some(dns_name)
+        });
+        let dns_res = if let Some(rule) = matched_dns {
+            let id = rule.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/dns/static/set".into(),
+                    format!("=.id={}", id),
+                    format!("=name={}", dns_name),
+                    format!("=address={}", server_ip),
+                    format!("=comment={}", EXADROP_DNS_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "updated",
+                        format!("{} diarahkan ke {}", dns_name, server_ip),
+                    )
+                })
+        } else {
+            client
+                .command(&[
+                    "/ip/dns/static/add".into(),
+                    format!("=name={}", dns_name),
+                    format!("=address={}", server_ip),
+                    format!("=comment={}", EXADROP_DNS_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "applied",
+                        format!("{} ditambahkan -> {}", dns_name, server_ip),
+                    )
+                })
+        };
+        match dns_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "DNS Static".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "DNS Static".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 2. Update Walled Garden IP (scoped to hotspot-exadrop if it exists)
+        let hotspots = client
+            .command(&["/ip/hotspot/print".into()])
+            .await
+            .unwrap_or_default();
+        let scope_server = if hotspots
+            .iter()
+            .any(|h| h.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER))
+        {
+            Some(EXADROP_VAP_HS_SERVER)
+        } else {
+            None
+        };
+        let wg_rows = client
+            .command(&["/ip/hotspot/walled-garden/ip/print".into()])
+            .await
+            .unwrap_or_default();
+        let matched_wg = wg_rows
+            .iter()
+            .find(|r| r.get("comment").map(String::as_str) == Some(EXADROP_WG_COMMENT));
+        let wg_res = if let Some(rule) = matched_wg {
+            let id = rule.get(".id").cloned().unwrap_or_default();
+            let mut cmd = vec![
+                "/ip/hotspot/walled-garden/ip/set".into(),
+                format!("=.id={}", id),
+                format!("=dst-address={}", server_ip),
+                "=protocol=tcp".into(),
+                format!("=dst-port={}", server_port),
+                "=action=accept".into(),
+                "=disabled=no".into(),
+                format!("=comment={}", EXADROP_WG_COMMENT),
+            ];
+            if let Some(srv) = scope_server {
+                cmd.push(format!("=server={}", srv));
+            }
+            client.command(&cmd).await.map(|_| {
+                (
+                    "updated",
+                    format!("Diarahkan ke {}:{}", server_ip, server_port),
+                )
+            })
+        } else {
+            let mut cmd = vec![
+                "/ip/hotspot/walled-garden/ip/add".into(),
+                "=action=accept".into(),
+                "=disabled=no".into(),
+                "=protocol=tcp".into(),
+                format!("=dst-address={}", server_ip),
+                format!("=dst-port={}", server_port),
+                format!("=comment={}", EXADROP_WG_COMMENT),
+            ];
+            if let Some(srv) = scope_server {
+                cmd.push(format!("=server={}", srv));
+            }
+            client.command(&cmd).await.map(|_| {
+                (
+                    "applied",
+                    format!("Ditambahkan -> {}:{}", server_ip, server_port),
+                )
+            })
+        };
+        match wg_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "Walled Garden IP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "Walled Garden IP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 3. Update Virtual AP Firewall allow rule (no drop/input rules modified)
+        let fw_rows = client
+            .command(&["/ip/firewall/filter/print".into()])
+            .await
+            .unwrap_or_default();
+        let allow_rules: Vec<String> = fw_rows
+            .iter()
+            .filter(|r| {
+                r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)
+                    && r.get("chain").map(String::as_str) == Some("forward")
+                    && r.get("action").map(String::as_str) == Some("accept")
+            })
+            .filter_map(|r| r.get(".id").cloned())
+            .collect();
+        if allow_rules.is_empty() {
+            steps.push(ApplyStepResult {
+                step: "Firewall Isolasi Print".to_string(),
+                status: "skipped".to_string(),
+                detail: "Rule Virtual AP tidak ditemukan (dilewati)".to_string(),
+            });
+        } else {
+            let mut last_err = None;
+            for id in &allow_rules {
+                if let Err(e) = client
+                    .command(&[
+                        "/ip/firewall/filter/set".into(),
+                        format!("=.id={}", id),
+                        format!("=dst-address={}", server_ip),
+                        "=protocol=tcp".into(),
+                        format!("=dst-port={}", server_port),
+                    ])
+                    .await
+                {
+                    last_err = Some(e.to_string());
+                }
+            }
+            if let Some(err) = last_err {
+                steps.push(ApplyStepResult {
+                    step: "Firewall Isolasi Print".to_string(),
+                    status: "failed".to_string(),
+                    detail: err,
+                });
+            } else {
+                steps.push(ApplyStepResult {
+                    step: "Firewall Isolasi Print".to_string(),
+                    status: "updated".to_string(),
+                    detail: format!("Allow rule diarahkan ke {}:{}", server_ip, server_port),
+                });
+            }
+        }
+
+        // 4. Optional DHCP Static Lease
+        if req.make_dhcp_static {
+            let leases = client
+                .command(&["/ip/dhcp-server/lease/print".into()])
+                .await
+                .unwrap_or_default();
+            match leases
+                .iter()
+                .find(|r| r.get("address").map(String::as_str) == Some(server_ip))
+            {
+                Some(lease) if lease.get("dynamic").is_some_and(|v| v == "true") => {
+                    let id = lease.get(".id").cloned().unwrap_or_default();
+                    match client
+                        .command(&[
+                            "/ip/dhcp-server/lease/make-static".into(),
+                            format!("=.id={}", id),
+                        ])
+                        .await
+                    {
+                        Ok(_) => steps.push(ApplyStepResult {
+                            step: "DHCP Static Lease".to_string(),
+                            status: "applied".to_string(),
+                            detail: format!("IP {} dijadikan statis", server_ip),
+                        }),
+                        Err(e) => steps.push(ApplyStepResult {
+                            step: "DHCP Static Lease".to_string(),
+                            status: "failed".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+                Some(_) => steps.push(ApplyStepResult {
+                    step: "DHCP Static Lease".to_string(),
+                    status: "skipped".to_string(),
+                    detail: format!("IP {} sudah statis", server_ip),
+                }),
+                None => steps.push(ApplyStepResult {
+                    step: "DHCP Static Lease".to_string(),
+                    status: "skipped".to_string(),
+                    detail: format!("Lease untuk {} tidak ditemukan di router", server_ip),
+                }),
+            }
+        }
+
+        tracing::info!(
+            host = %req.host,
+            server_ip = %server_ip,
+            portal_url = %portal_url,
+            steps = steps.len(),
+            "Switched active ExaDrop server on MikroTik router"
+        );
+
+        Ok(MikrotikApplyResponse {
+            steps,
+            exadrop_url: portal_url,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

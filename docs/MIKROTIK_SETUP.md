@@ -2,6 +2,9 @@
 
 ExaDrop berjalan 100% di jaringan lokal (LAN) tanpa internet. Supaya pelanggan yang terhubung ke Wi-Fi MikroTik langsung diarahkan ke halaman upload ExaDrop **tanpa login dan tanpa kuota**, ikuti langkah berikut.
 
+> **Ingin memahami seluruh alur sistem, Multi-PC, dan cara Pindah Server 1 Klik?**
+> Baca dokumentasi lengkap berdiagram di **[docs/ARCHITECTURE_FLOW.md](ARCHITECTURE_FLOW.md)**.
+
 > **Cara Paling Mudah (Auto-Setup Langsung dari Aplikasi):**
 > Mulai **ExaDrop v0.3.0**, Anda **tidak perlu membuka Winbox atau mengetik perintah manual**!
 > 1. Buka aplikasi **ExaDrop** -> klik tombol **Setup MikroTik** di header kanan atas.

@@ -3,6 +3,7 @@ use exadrop::{
     config::AppConfig,
     database::sqlite::{create_sqlite_pool, run_migrations},
     modules::{
+        peers::{spawn_peer_responder, PEER_DISCOVERY_PORT},
         print_queue::{service::PrintQueueService, storage::StorageManager},
         tunnel::service::TunnelService,
     },
@@ -70,6 +71,12 @@ pub fn run() {
                         local_url.clone(),
                     ));
                     tunnel_service.auto_start_if_enabled().await;
+                    spawn_peer_responder(
+                        config.shop_name.clone(),
+                        actual_port,
+                        Some(tunnel_service.clone()),
+                        PEER_DISCOVERY_PORT,
+                    );
 
                     info!(
                         customer_url = %format!("{}/", local_url),

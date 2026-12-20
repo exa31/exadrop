@@ -10,7 +10,7 @@ use crate::{
     modules::mikrotik::{
         dto::{
             MikrotikApplyRequest, MikrotikConnectRequest, MikrotikRemoveVirtualApRequest,
-            MikrotikRestoreRequest,
+            MikrotikRestoreRequest, MikrotikSwitchServerRequest,
         },
         service::MikrotikService,
     },
@@ -24,6 +24,7 @@ pub fn mikrotik_router(service: Arc<MikrotikService>) -> Router {
         .route("/apply", post(apply_handler))
         .route("/restore-login", post(restore_handler))
         .route("/remove-virtual-ap", post(remove_virtual_ap_handler))
+        .route("/switch-server", post(switch_server_handler))
         .with_state(service)
 }
 
@@ -72,5 +73,16 @@ async fn remove_virtual_ap_handler(
     Ok(BaseResponse::success(
         res,
         "MikroTik Virtual Wi-Fi Print AP removed",
+    ))
+}
+
+async fn switch_server_handler(
+    State(service): State<Arc<MikrotikService>>,
+    ValidatedJson(payload): ValidatedJson<MikrotikSwitchServerRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    let res = service.switch_server(&payload).await?;
+    Ok(BaseResponse::success(
+        res,
+        "Active ExaDrop server switched on MikroTik router",
     ))
 }

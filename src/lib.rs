@@ -22,6 +22,7 @@ use crate::{
     config::AppConfig,
     modules::{
         mikrotik::{handler::mikrotik_router, service::MikrotikService},
+        peers::peers_router,
         print_queue::{
             handler::{build_print_queue_router, require_cashier_access, require_local_lan_only},
             service::PrintQueueService,
@@ -148,11 +149,16 @@ pub fn build_app_full(
 
     let mikrotik_svc = Arc::new(MikrotikService::new(config.shop_name.clone(), config.port));
     let mikrotik_routes = mikrotik_router(mikrotik_svc).layer(from_fn(require_local_lan_only));
+    let peer_routes =
+        peers_router(config.port, tunnel_service.clone()).layer(from_fn(require_local_lan_only));
+    let peer_routes = peers_router(config.port, tunnel_service.clone())
+        .layer(from_fn(require_local_lan_only));
 
     let mut api_routes = Router::new()
         .route("/info", get(api_info_handler))
         .nest("/realtime", realtime_routes)
         .nest("/mikrotik", mikrotik_routes)
+        .nest("/peers", peer_routes)
         .nest(
             "/print-queue",
             build_print_queue_router(

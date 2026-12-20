@@ -35,7 +35,35 @@
   const testSoundBtn = document.getElementById("test-sound-btn");
   const tunnelBtn = document.getElementById("tunnel-btn");
   const tunnelBtnLabel = document.getElementById("tunnel-btn-label");
+  const multipcBtn = document.getElementById("multipc-btn");
   const mikrotikBtn = document.getElementById("mikrotik-btn");
+
+  const multipcDialog = document.getElementById("multipc-dialog");
+  const multipcCloseBtn = document.getElementById("multipc-close-btn");
+  const multipcDoneBtn = document.getElementById("multipc-done-btn");
+  const mpTabJoin = document.getElementById("mp-tab-join");
+  const mpTabSwitch = document.getElementById("mp-tab-switch");
+  const mpPanelJoin = document.getElementById("mp-panel-join");
+  const mpPanelSwitch = document.getElementById("mp-panel-switch");
+  const mpSelfInfo = document.getElementById("mp-self-info");
+  const mpScanPeersBtn = document.getElementById("mp-scan-peers-btn");
+  const mpJoinStatus = document.getElementById("mp-join-status");
+  const mpPeersList = document.getElementById("mp-peers-list");
+  const mpManualForm = document.getElementById("mp-manual-form");
+  const mpManualHost = document.getElementById("mp-manual-host");
+  const mpMtScanBtn = document.getElementById("mp-mt-scan-btn");
+  const mpMtDiscovered = document.getElementById("mp-mt-discovered");
+  const mpSwitchForm = document.getElementById("mp-switch-form");
+  const mpMtHost = document.getElementById("mp-mt-host");
+  const mpMtPort = document.getElementById("mp-mt-port");
+  const mpMtUser = document.getElementById("mp-mt-user");
+  const mpMtPass = document.getElementById("mp-mt-pass");
+  const mpServerIp = document.getElementById("mp-server-ip");
+  const mpDnsName = document.getElementById("mp-dns-name");
+  const mpOptDhcp = document.getElementById("mp-opt-dhcp");
+  const mpSwitchBtn = document.getElementById("mp-switch-btn");
+  const mpSwitchStatus = document.getElementById("mp-switch-status");
+  const mpResultsList = document.getElementById("mp-results-list");
 
   const tunnelDialog = document.getElementById("tunnel-dialog");
   const tunnelCloseBtn = document.getElementById("tunnel-close-btn");
@@ -259,7 +287,13 @@
   }
 
   function anyModalOpen() {
-    return previewDialog.open || confirmDialog.open || mikrotikDialog.open || tunnelDialog.open;
+    return (
+      previewDialog.open ||
+      confirmDialog.open ||
+      mikrotikDialog.open ||
+      tunnelDialog.open ||
+      (multipcDialog && multipcDialog.open)
+    );
   }
 
   function showToast(title, message, variant) {
@@ -1203,6 +1237,232 @@
   mikrotikBtn.addEventListener("click", openMikrotikGuide);
   mikrotikCloseBtn.addEventListener("click", () => mikrotikDialog.close());
   mikrotikDoneBtn.addEventListener("click", () => mikrotikDialog.close());
+
+  // Multi-PC Peer Discovery & 1-Click Server Switching
+  function setMpStatus(el, msg, kind) {
+    el.textContent = msg;
+    el.className = "mt-alert" + (kind ? " is-" + kind : "");
+    el.hidden = !msg;
+  }
+
+  function switchMpTab(tab) {
+    const isJoin = tab === "join";
+    mpTabJoin.setAttribute("aria-pressed", String(isJoin));
+    mpTabSwitch.setAttribute("aria-pressed", String(!isJoin));
+    mpPanelJoin.hidden = !isJoin;
+    mpPanelSwitch.hidden = isJoin;
+  }
+
+  function renderSelfInfo(data) {
+    const pinLabel = data && data.self_has_remote_pin ? "PIN Aktif (siap diakses PC lain)" : "PIN Belum Diset";
+    const ip = (data && data.self_ip) || appConfig.local_ip || "-";
+    const port = (data && data.self_port) || appConfig.port || 8080;
+    const host = (data && data.self_hostname) || "PC Ini";
+    mpSelfInfo.textContent =
+      "PC Ini: " + host + " • " + ip + ":" + port + " • " + pinLabel;
+    if (!mpServerIp.value.trim() && ip && ip !== "-") {
+      mpServerIp.value = ip;
+    }
+  }
+
+  function renderDiscoveredPeers(peers) {
+    mpPeersList.textContent = "";
+    if (!peers || peers.length === 0) {
+      return;
+    }
+    for (const peer of peers) {
+      const card = document.createElement("div");
+      card.className = "mt-card";
+      card.style.marginBottom = "0";
+      card.style.display = "flex";
+      card.style.alignItems = "center";
+      card.style.justifyContent = "space-between";
+      card.style.gap = "0.75rem";
+      card.style.flexWrap = "wrap";
+
+      const meta = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = peer.shop_name + " (" + peer.hostname + ")";
+      meta.appendChild(title);
+      const sub = document.createElement("div");
+      sub.className = "mt-hint";
+      sub.style.margin = "0.2rem 0 0";
+      sub.textContent =
+        peer.host +
+        ":" +
+        peer.port +
+        " • v" +
+        peer.version +
+        " • " +
+        (peer.has_remote_pin ? "PIN Aktif" : "Belum Ada PIN di PC Utama");
+      meta.appendChild(sub);
+
+      const link = document.createElement("a");
+      link.href = peer.dashboard_url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.className = "btn btn-primary btn-sm";
+      link.textContent = "Buka Dashboard";
+
+      card.appendChild(meta);
+      card.appendChild(link);
+      mpPeersList.appendChild(card);
+    }
+  }
+
+  async function scanLanPeers() {
+    mpScanPeersBtn.disabled = true;
+    mpScanPeersBtn.textContent = "Memindai LAN...";
+    mpPeersList.textContent = "";
+    setMpStatus(mpJoinStatus, "Mencari server ExaDrop lain di jaringan lokal...", "");
+    try {
+      const body = await apiJson("/api/v1/peers/discover");
+      const data = body && body.data;
+      if (data) {
+        renderSelfInfo(data);
+        const peers = Array.isArray(data.peers) ? data.peers : [];
+        renderDiscoveredPeers(peers);
+        if (peers.length === 0) {
+          setMpStatus(
+            mpJoinStatus,
+            "Belum ditemukan PC server ExaDrop lain di subnet ini. Pastikan ExaDrop aktif di PC utama atau gunakan form IP manual di bawah.",
+            ""
+          );
+        } else {
+          setMpStatus(
+            mpJoinStatus,
+            "Ditemukan " + peers.length + " server ExaDrop lain! Klik Buka Dashboard untuk gabung.",
+            "success"
+          );
+        }
+      }
+    } catch (err) {
+      setMpStatus(mpJoinStatus, "Gagal memindai peer: " + err.message, "error");
+    } finally {
+      mpScanPeersBtn.disabled = false;
+      mpScanPeersBtn.textContent = "Cari PC Server ExaDrop di LAN";
+    }
+  }
+
+  async function openMultipcDialog() {
+    lastTriggerEl = document.activeElement;
+    if (appConfig.local_ip) {
+      mpServerIp.value = appConfig.local_ip;
+    }
+    mpSwitchStatus.hidden = true;
+    mpResultsList.hidden = true;
+    multipcDialog.showModal();
+    await scanLanPeers();
+  }
+
+  multipcBtn.addEventListener("click", openMultipcDialog);
+  multipcCloseBtn.addEventListener("click", () => multipcDialog.close());
+  multipcDoneBtn.addEventListener("click", () => multipcDialog.close());
+  mpTabJoin.addEventListener("click", () => switchMpTab("join"));
+  mpTabSwitch.addEventListener("click", () => switchMpTab("switch"));
+  mpScanPeersBtn.addEventListener("click", scanLanPeers);
+
+  mpManualForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    let raw = mpManualHost.value.trim();
+    if (!raw) return;
+    if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
+      raw = "http://" + raw;
+    }
+    raw = raw.replace(/\/+$/, "");
+    if (!raw.endsWith("/dashboard")) {
+      raw += "/dashboard";
+    }
+    window.open(raw, "_blank", "noopener");
+  });
+
+  mpMtScanBtn.addEventListener("click", async () => {
+    mpMtScanBtn.disabled = true;
+    mpMtScanBtn.textContent = "Memindai...";
+    mpMtDiscovered.textContent = "";
+    try {
+      const body = await apiJson("/api/v1/mikrotik/discover");
+      const list = body && Array.isArray(body.data) ? body.data : [];
+      if (list.length === 0) {
+        setMpStatus(mpSwitchStatus, "Tidak ditemukan MikroTik. Masukkan IP router secara manual.", "");
+      } else {
+        setMpStatus(mpSwitchStatus, "Ditemukan " + list.length + " router. Klik untuk mengisi otomatis.", "success");
+        for (const r of list) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "btn btn-primary btn-sm";
+          chip.textContent = (r.identity ? r.identity + " • " : "") + r.host;
+          chip.addEventListener("click", () => {
+            mpMtHost.value = r.host;
+            mpMtPort.value = String(r.api_port);
+            mpMtUser.focus();
+          });
+          mpMtDiscovered.appendChild(chip);
+        }
+      }
+    } catch (err) {
+      setMpStatus(mpSwitchStatus, "Gagal scan MikroTik: " + err.message, "error");
+    } finally {
+      mpMtScanBtn.disabled = false;
+      mpMtScanBtn.textContent = "Scan MikroTik di LAN";
+    }
+  });
+
+  mpSwitchForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ok = await showConfirm(
+      "Pindahkan Server MikroTik ke PC Ini?",
+      "MikroTik akan mengarahkan " +
+        (mpDnsName.value.trim() || "print.lokal") +
+        ", Walled Garden IP, dan Firewall Isolasi ke " +
+        mpServerIp.value.trim() +
+        " tanpa menyentuh hotspot/login.html.",
+      "Pindahkan Sekarang"
+    );
+    if (!ok) return;
+
+    mpSwitchBtn.disabled = true;
+    mpSwitchBtn.textContent = "Memindahkan...";
+    mpResultsList.textContent = "";
+    mpResultsList.hidden = true;
+    try {
+      const body = await apiJson("/api/v1/mikrotik/switch-server", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: mpMtHost.value.trim(),
+          port: Number(mpMtPort.value) || 8728,
+          username: mpMtUser.value.trim(),
+          password: mpMtPass.value,
+          server_ip: mpServerIp.value.trim(),
+          server_port: appConfig.port || 8080,
+          dns_name: mpDnsName.value.trim() || "print.lokal",
+          make_dhcp_static: mpOptDhcp.checked,
+        }),
+      });
+      const steps = body && body.data && Array.isArray(body.data.steps) ? body.data.steps : [];
+      for (const s of steps) {
+        const li = document.createElement("li");
+        const tag = document.createElement("span");
+        tag.className = s.status === "failed" ? "mt-res-fail" : s.status === "skipped" ? "mt-res-skip" : "mt-res-ok";
+        tag.textContent = "[" + s.status.toUpperCase() + "] ";
+        li.appendChild(tag);
+        li.appendChild(document.createTextNode(s.step + ": " + s.detail));
+        mpResultsList.appendChild(li);
+      }
+      mpResultsList.hidden = steps.length === 0;
+      setMpStatus(
+        mpSwitchStatus,
+        "Selesai! Pelanggan di PRINT-EXADROP sekarang otomatis mengarah ke PC ini (" + mpServerIp.value.trim() + ").",
+        "success"
+      );
+    } catch (err) {
+      setMpStatus(mpSwitchStatus, "Gagal memindahkan server: " + err.message, "error");
+    } finally {
+      mpSwitchBtn.disabled = false;
+      mpSwitchBtn.textContent = "Pindahkan Server MikroTik ke PC Ini (1 Klik)";
+    }
+  });
 
   for (const btn of document.querySelectorAll("[data-copy-target]")) {
     btn.addEventListener("click", () => {

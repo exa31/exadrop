@@ -39,6 +39,7 @@
           <span class="tunnel-dot" id="tunnel-dot" aria-hidden="true"></span>
           <span id="tunnel-btn-label">Mode Online: Mati</span>
         </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="multipc-btn">Multi-PC / Pindah</button>
         <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Setup MikroTik</button>
         <a href="/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Halaman Upload</a>
       </div>
@@ -383,6 +384,87 @@
     </div>
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary btn-sm" id="tunnel-done-btn">Tutup</button>
+    </div>
+  </dialog>
+
+  <!-- Multi-PC / Switch Active Server Modal Dialog -->
+  <dialog id="multipc-dialog" class="guide-dialog" closedby="any" aria-labelledby="multipc-title">
+    <div class="dialog-header">
+      <h1 id="multipc-title">Multi-PC &amp; Pindah Server (Scalable)</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="multipc-close-btn">Tutup</button>
+    </div>
+    <div class="dialog-body">
+      <div class="mt-tabs" role="group" aria-label="Mode Multi-PC">
+        <button type="button" class="tab-btn" id="mp-tab-join" aria-pressed="true">Gabung ke PC Server Lain</button>
+        <button type="button" class="tab-btn" id="mp-tab-switch" aria-pressed="false">Jadikan PC Ini Server Aktif</button>
+      </div>
+
+      <div id="mp-panel-join">
+        <div class="mt-card">
+          <div id="mp-self-info" class="mt-summary" style="border-bottom:0;margin-bottom:0.5rem;padding-bottom:0;">Memuat info PC ini...</div>
+          <p class="mt-hint" style="margin-bottom:0.65rem;">Gunakan mode ini jika ada <strong>1 PC Server Utama</strong> dan PC ini hanya menjadi kasir tambahan. Pastikan PC utama sudah mengisi <strong>PIN Dashboard Jarak Jauh</strong> di menu Mode Online / Tunnel.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="mp-scan-peers-btn">Cari PC Server ExaDrop di LAN</button>
+        </div>
+
+        <div id="mp-join-status" class="mt-alert" role="status" aria-live="polite" hidden></div>
+        <div id="mp-peers-list" class="mt-discovered" style="flex-direction:column;gap:0.5rem;margin-bottom:0.875rem;"></div>
+
+        <form id="mp-manual-form" class="mt-card" style="margin-bottom:0;">
+          <div class="tunnel-field" style="margin-bottom:0.5rem;">
+            <label for="mp-manual-host">Atau Masukkan IP / Alamat PC Server Utama (Manual)</label>
+            <input type="text" id="mp-manual-host" class="tunnel-input" placeholder="Contoh: 192.168.1.35:8080">
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm">Buka Dashboard PC Utama</button>
+        </form>
+      </div>
+
+      <div id="mp-panel-switch" hidden>
+        <div class="mt-scan-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="mp-mt-scan-btn">Scan MikroTik di LAN</button>
+          <div class="mt-discovered" id="mp-mt-discovered"></div>
+        </div>
+
+        <form id="mp-switch-form" class="mt-card" style="margin-bottom:0;">
+          <p class="mt-hint">Pindah server cepat dalam ~1 detik <strong>tanpa FTP</strong>! Mengarahkan DNS Static (<code>print.lokal</code>), Walled Garden IP, dan Firewall Isolasi MikroTik langsung ke IP PC ini.</p>
+          <div class="mt-grid">
+            <div class="tunnel-field">
+              <label for="mp-mt-host">IP Router MikroTik</label>
+              <input type="text" id="mp-mt-host" class="tunnel-input" placeholder="192.168.2.2" required>
+            </div>
+            <div class="tunnel-field">
+              <label for="mp-mt-port">Port API</label>
+              <input type="number" id="mp-mt-port" class="tunnel-input" value="8728" min="1" max="65535">
+            </div>
+            <div class="tunnel-field">
+              <label for="mp-mt-user">Username RouterOS</label>
+              <input type="text" id="mp-mt-user" class="tunnel-input" placeholder="admin" required autocomplete="off">
+            </div>
+            <div class="tunnel-field">
+              <label for="mp-mt-pass">Password RouterOS</label>
+              <input type="password" id="mp-mt-pass" class="tunnel-input" placeholder="Tidak disimpan" autocomplete="off">
+            </div>
+            <div class="tunnel-field">
+              <label for="mp-server-ip">IP PC Ini (Server Baru)</label>
+              <input type="text" id="mp-server-ip" class="tunnel-input" placeholder="192.168.1.35" required>
+            </div>
+            <div class="tunnel-field">
+              <label for="mp-dns-name">Domain Alias Lokal</label>
+              <input type="text" id="mp-dns-name" class="tunnel-input" value="print.lokal">
+            </div>
+          </div>
+          <label class="tunnel-check-inline" style="margin-bottom:0.65rem;">
+            <input type="checkbox" id="mp-opt-dhcp" checked>
+            <span>Jadikan IP PC ini statis di DHCP Leases MikroTik</span>
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm" id="mp-switch-btn">Pindahkan Server MikroTik ke PC Ini (1 Klik)</button>
+        </form>
+
+        <div id="mp-switch-status" class="mt-alert" role="status" aria-live="polite" hidden style="margin-top:0.75rem;"></div>
+        <ul id="mp-results-list" class="mt-results" hidden></ul>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary btn-sm" id="multipc-done-btn">Tutup</button>
     </div>
   </dialog>
 

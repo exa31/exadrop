@@ -169,3 +169,20 @@ pub struct MikrotikRemoveVirtualApRequest {
 pub struct MikrotikRemoveVirtualApResponse {
     pub steps: Vec<ApplyStepResult>,
 }
+
+#[derive(Debug, Clone, Deserialize, Validate)]
+pub struct MikrotikSwitchServerRequest {
+    #[validate(length(min = 1, max = 100, message = "Router IP/host is required"))]
+    pub host: String,
+    pub port: Option<u16>,
+    #[validate(length(min = 1, max = 64, message = "Username is required"))]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[validate(length(min = 7, max = 45, message = "Valid cashier server IP is required"))]
+    pub server_ip: String,
+    pub server_port: Option<u16>,
+    pub dns_name: Option<String>,
+    #[serde(default)]
+    pub make_dhcp_static: bool,
+}

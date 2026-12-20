@@ -95,6 +95,7 @@ make desktop-build  # Build installer desktop (.dmg / .msi / .exe)
 
 ## Dokumentasi Lengkap
 
+- **[Arsitektur & Flow Lengkap (Wajib Baca)](docs/ARCHITECTURE_FLOW.md)** — Diagram lengkap alur upload, lokasi file/database, isolasi 3 lapis, Multi-PC Auto-Discovery, dan Pindah Server 1 Klik (`print.lokal`).
 - **[Panduan Integrasi MikroTik](docs/MIKROTIK_SETUP.md)** — DHCP Static Lease, Firewall port `8080`, Walled Garden IP, Static DNS, `hotspot/login.html`.
 - **[Panduan Mode Online / Tunnel](docs/ONLINE_TUNNEL.md)** — Cloudflare Quick Tunnel, Named Tunnel domain sendiri, ngrok/Tailscale Funnel, QR Code offline, dan isolasi keamanan.
 - **[Panduan Pengembangan](docs/DEVELOPMENT.md)** — Arsitektur workspace, migrasi SQLite reversible, unit/integration tests, dan alur rilis CI/CD.

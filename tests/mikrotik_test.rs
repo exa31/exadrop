@@ -10,13 +10,16 @@ use exadrop::{
         mikrotik::{
             client::{encode_word_len, read_word_len, RouterOsClient},
             discovery::{discover_mikrotik_routers, parse_mndp_packet},
-            dto::{MikrotikApplyRequest, MikrotikRemoveVirtualApRequest},
+            dto::{
+                MikrotikApplyRequest, MikrotikRemoveVirtualApRequest, MikrotikSwitchServerRequest,
+            },
             ftp::parse_pasv_addr,
             service::{
-                inject_exadrop_button_html, parse_subnet_prefix, resolve_vap_html_dir,
-                MikrotikService, EXADROP_HTML_END, EXADROP_HTML_START, EXADROP_VAP_COMMENT,
-                EXADROP_VAP_DHCP, EXADROP_VAP_HS_PROFILE, EXADROP_VAP_HS_SERVER, EXADROP_VAP_IFACE,
-                EXADROP_VAP_POOL, EXADROP_VAP_SEC_PROFILE,
+                build_portal_url, inject_exadrop_button_html, parse_subnet_prefix,
+                resolve_vap_html_dir, MikrotikService, EXADROP_HTML_END, EXADROP_HTML_START,
+                EXADROP_VAP_COMMENT, EXADROP_VAP_DHCP, EXADROP_VAP_HS_PROFILE,
+                EXADROP_VAP_HS_SERVER, EXADROP_VAP_IFACE, EXADROP_VAP_POOL,
+                EXADROP_VAP_SEC_PROFILE,
             },
         },
         print_queue::{service::PrintQueueService, storage::StorageManager},
@@ -302,13 +305,15 @@ async fn test_mikrotik_routes_blocked_from_tunnel_even_with_pin_and_poster_is_of
         .unwrap()
         .to_string();
 
-    // 2. MikroTik setup endpoints remain 403 over tunnel even WITH valid PIN cookie!
+    // 2. MikroTik setup & peer discovery endpoints remain 403 over tunnel even WITH valid PIN cookie!
     for (method, uri) in [
         ("GET", "/api/v1/mikrotik/discover"),
         ("POST", "/api/v1/mikrotik/inspect"),
         ("POST", "/api/v1/mikrotik/apply"),
         ("POST", "/api/v1/mikrotik/restore-login"),
         ("POST", "/api/v1/mikrotik/remove-virtual-ap"),
+        ("POST", "/api/v1/mikrotik/switch-server"),
+        ("GET", "/api/v1/peers/discover"),
     ] {
         let r = app
             .clone()
@@ -384,6 +389,22 @@ fn test_parse_subnet_prefix_and_vap_html_dir() {
     assert_eq!(resolve_vap_html_dir(None), "hotspot-exadrop");
 }
 
+#[test]
+fn test_build_portal_url_prefers_dns_alias() {
+    assert_eq!(
+        build_portal_url(true, Some("print.lokal"), "192.168.2.13", 8080),
+        "http://print.lokal:8080"
+    );
+    assert_eq!(
+        build_portal_url(true, None, "192.168.2.13", 80),
+        "http://print.lokal"
+    );
+    assert_eq!(
+        build_portal_url(false, Some("print.lokal"), "192.168.2.13", 8080),
+        "http://192.168.2.13:8080"
+    );
+}
+
 #[tokio::test]
 async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
     use std::collections::HashMap;
@@ -420,7 +441,7 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
 
     let api_state = state.clone();
     let api_server = tokio::spawn(async move {
-        for _ in 0..2 {
+        for _ in 0..3 {
             let (mut sock, _) = api_listener.accept().await.unwrap();
             let st = api_state.clone();
             tokio::spawn(async move {
@@ -643,14 +664,19 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
         apply_res.steps
     );
 
-    // Verify dedicated files uploaded and existing hotspot/login.html untouched!
+    // Verify dedicated files uploaded (redirecting to print.lokal, NOT raw IP!) and existing hotspot/login.html untouched!
     {
         let files = ftp_files.lock().await;
         assert_eq!(
             files.get("hotspot/login.html").map(Vec::as_slice),
             Some(b"<html>QRIS</html>".as_slice())
         );
-        assert!(files.contains_key("hotspot-exadrop/login.html"));
+        let vap_login = String::from_utf8_lossy(&files["hotspot-exadrop/login.html"]);
+        assert!(
+            vap_login.contains("http://print.lokal:8080/"),
+            "expected domain-based redirect in login.html, got: {}",
+            vap_login
+        );
         assert!(files.contains_key("hotspot-exadrop/rlogin.html"));
     }
     // Verify RouterOS state created properly
@@ -694,6 +720,48 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
         assert_eq!(
             wg.get("server").map(String::as_str),
             Some(EXADROP_VAP_HS_SERVER)
+        );
+    }
+
+    // Test 1-click switch_server (NO FTP needed — RouterOS API only!)
+    let sw_res = svc
+        .switch_server(&MikrotikSwitchServerRequest {
+            host: "127.0.0.1".into(),
+            port: Some(api_port),
+            username: "eka".into(),
+            password: "pw".into(),
+            server_ip: "192.168.1.35".into(),
+            server_port: Some(8080),
+            dns_name: Some("print.lokal".into()),
+            make_dhcp_static: false,
+        })
+        .await
+        .unwrap();
+    assert!(
+        sw_res.steps.iter().all(|s| s.status != "failed"),
+        "expected no failed switch steps, got: {:?}",
+        sw_res.steps
+    );
+    assert_eq!(sw_res.exadrop_url, "http://print.lokal:8080");
+    {
+        let st = state.lock().await;
+        assert_eq!(
+            st["/ip/dns/static"][0].get("address").map(String::as_str),
+            Some("192.168.1.35")
+        );
+        assert_eq!(
+            st["/ip/hotspot/walled-garden/ip"][0]
+                .get("dst-address")
+                .map(String::as_str),
+            Some("192.168.1.35")
+        );
+        let allow_fw = st["/ip/firewall/filter"]
+            .iter()
+            .find(|r| r.get("action").map(String::as_str) == Some("accept"))
+            .unwrap();
+        assert_eq!(
+            allow_fw.get("dst-address").map(String::as_str),
+            Some("192.168.1.35")
         );
     }
 

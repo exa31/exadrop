@@ -457,6 +457,7 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
                             prefix,
                             "/interface/wireless/security-profiles"
                                 | "/ip/pool"
+                                | "/ip/dhcp-server"
                                 | "/ip/hotspot/profile"
                                 | "/ip/hotspot"
                         ) && words.iter().any(|w| w.starts_with("=comment="))
@@ -482,6 +483,23 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
                         st.lock().await.entry(prefix.into()).or_default().push(row);
                         write_mock_sentence(&mut sock, &["!done"]).await;
                     } else if let Some(prefix) = cmd.strip_suffix("/set") {
+                        if matches!(
+                            prefix,
+                            "/interface/wireless/security-profiles"
+                                | "/ip/pool"
+                                | "/ip/dhcp-server"
+                                | "/ip/hotspot/profile"
+                                | "/ip/hotspot"
+                        ) && words.iter().any(|w| w.starts_with("=comment="))
+                        {
+                            write_mock_sentence(
+                                &mut sock,
+                                &["!trap", "=message=unknown parameter comment"],
+                            )
+                            .await;
+                            write_mock_sentence(&mut sock, &["!done"]).await;
+                            continue;
+                        }
                         let id = words
                             .iter()
                             .find_map(|w| w.strip_prefix("=.id="))
@@ -650,9 +668,11 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
         assert!(st["/ip/dhcp-server"]
             .iter()
             .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_DHCP)));
-        assert!(st["/ip/hotspot/profile"]
+        let hs_prof = st["/ip/hotspot/profile"]
             .iter()
-            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_PROFILE)));
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_PROFILE))
+            .expect("expected exadrop-hs-profile");
+        assert_eq!(hs_prof.get("dns-name").map(String::as_str), Some(""));
         assert!(st["/ip/hotspot"]
             .iter()
             .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER)));

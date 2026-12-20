@@ -689,12 +689,6 @@ impl MikrotikService {
         } else {
             ssid
         };
-        let dns_name = req
-            .dns_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("print.lokal");
         let vap_html_dir = resolve_vap_html_dir(req.hotspot_html_dir.as_deref());
 
         let wireless_rows = client
@@ -995,7 +989,6 @@ impl MikrotikService {
                     format!("=address-pool={}", EXADROP_VAP_POOL),
                     "=lease-time=1h".into(),
                     "=disabled=no".into(),
-                    format!("=comment={}", EXADROP_VAP_COMMENT),
                 ])
                 .await
                 .map(|_| {
@@ -1013,7 +1006,6 @@ impl MikrotikService {
                     format!("=address-pool={}", EXADROP_VAP_POOL),
                     "=lease-time=1h".into(),
                     "=disabled=no".into(),
-                    format!("=comment={}", EXADROP_VAP_COMMENT),
                 ])
                 .await
                 .map(|_| {
@@ -1094,7 +1086,7 @@ impl MikrotikService {
                     format!("=.id={}", id),
                     format!("=name={}", EXADROP_VAP_HS_PROFILE),
                     format!("=hotspot-address={}", gateway_ip),
-                    format!("=dns-name={}", dns_name),
+                    "=dns-name=".into(),
                     format!("=html-directory={}", vap_html_dir),
                     "=login-by=http-chap".into(),
                 ])
@@ -1106,7 +1098,7 @@ impl MikrotikService {
                     "/ip/hotspot/profile/add".into(),
                     format!("=name={}", EXADROP_VAP_HS_PROFILE),
                     format!("=hotspot-address={}", gateway_ip),
-                    format!("=dns-name={}", dns_name),
+                    "=dns-name=".into(),
                     format!("=html-directory={}", vap_html_dir),
                     "=login-by=http-chap".into(),
                 ])

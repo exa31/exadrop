@@ -1,12 +1,15 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tracing::info;
 
 use exadrop::{
-    bind_server_listener, build_app_with_service,
+    bind_server_listener, build_app_full,
     config::AppConfig,
     database::sqlite::{create_sqlite_pool, run_migrations},
-    modules::print_queue::{service::PrintQueueService, storage::StorageManager},
-    pkg::{logging::init_logger, realtime::RealtimeHub},
+    modules::{
+        print_queue::{service::PrintQueueService, storage::StorageManager},
+        tunnel::service::TunnelService,
+    },
+    pkg::{logging::init_logger, realtime::RealtimeHub, security::UploadRateLimiter},
     spawn_auto_cleanup_task,
 };
 
@@ -37,7 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let print_queue_service = Arc::new(PrintQueueService::with_default_repo(
         pool.clone(),
-        storage,
+        storage.clone(),
         hub.clone(),
         config.clone(),
     ));
@@ -45,7 +48,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     spawn_auto_cleanup_task(print_queue_service.clone());
 
     let (_local_ip, local_url) = print_queue_service.resolve_public_endpoint();
-    let app = build_app_with_service(config, pool, hub, print_queue_service);
+    let bin_dir = storage
+        .base_dir()
+        .parent()
+        .map(|p| p.join("bin"))
+        .unwrap_or_else(|| PathBuf::from("./data/bin"));
+    let tunnel_service = Arc::new(TunnelService::with_default_repo(
+        pool.clone(),
+        hub.clone(),
+        bin_dir,
+        actual_port,
+        local_url.clone(),
+    ));
+    tunnel_service.auto_start_if_enabled().await;
+
+    let app = build_app_full(
+        config,
+        pool,
+        hub,
+        print_queue_service,
+        Some(tunnel_service.clone()),
+        UploadRateLimiter::default(),
+    );
 
     info!(
         bind_addr = %listener.local_addr()?,
@@ -62,6 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await
     .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
 
+    let _ = tunnel_service.stop_tunnel().await;
     info!("ExaDrop shutdown completed cleanly");
     Ok(())
 }

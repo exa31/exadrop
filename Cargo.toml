@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "exadrop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 default-run = "exadrop-server"
 description = "ExaDrop — Offline-first LAN Print & Captive Portal Upload Server (Axum + SQLite)"
@@ -46,6 +46,14 @@ uuid = { version = "1.10.0", features = ["v4", "serde"] }
 chrono = { version = "0.4.38", features = ["serde"] }
 dotenvy = "0.15.7"
 thiserror = "1.0.64"
+
+# Online / Tunnel Mode, Security & Offline QR Code
+qrcode = "0.14"
+sha2 = "0.10.8"
+hex = "0.4.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+flate2 = "1.0"
+tar = "0.4"
 
 [dev-dependencies]
 tokio-test = "0.4.4"

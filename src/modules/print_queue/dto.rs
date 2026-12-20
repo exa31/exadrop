@@ -86,6 +86,8 @@ pub struct PublicConfigResponse {
     pub port: u16,
     pub auto_cleanup_enabled: bool,
     pub auto_cleanup_hours: i64,
+    pub requires_access_code: bool,
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,5 +123,9 @@ pub enum RealtimeQueueEvent {
         deleted_jobs: usize,
         deleted_files: usize,
         freed_bytes: u64,
+    },
+    TunnelStatusChanged {
+        state: String,
+        public_url: Option<String>,
     },
 }

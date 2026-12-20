@@ -21,6 +21,9 @@
 
   const form = document.getElementById("upload-form");
   const customerNameInput = document.getElementById("customer-name");
+  const accessCodeField = document.getElementById("access-code-field");
+  const accessCodeInput = document.getElementById("access-code");
+  const connectionBadgeText = document.getElementById("connection-badge-text");
   const pickImages = document.getElementById("pick-images");
   const pickDocs = document.getElementById("pick-docs");
   const pickAny = document.getElementById("pick-any");
@@ -86,6 +89,9 @@
   }
 
   function loadConfig() {
+    if (window.location.protocol === "https:" && connectionBadgeText) {
+      connectionBadgeText.textContent = "Upload Online Terhubung";
+    }
     updateFallbackUrl(window.location.origin);
     fetch("/api/v1/print-queue/config")
       .then((res) => (res.ok ? res.json() : null))
@@ -102,6 +108,10 @@
         if (d.local_url) {
           config.localUrl = d.local_url;
           updateFallbackUrl(d.local_url);
+        }
+        if (accessCodeField) {
+          accessCodeField.hidden = !d.requires_access_code;
+          if (accessCodeInput) accessCodeInput.required = Boolean(d.requires_access_code);
         }
         limitsEl.textContent =
           "Maks. " + config.maxFileSizeMb + " MB per file • hingga " + config.maxFilesPerUpload + " file sekali kirim";
@@ -316,6 +326,9 @@
     if (customerName) {
       formData.append("customer_name", customerName);
     }
+    if (accessCodeField && !accessCodeField.hidden && accessCodeInput && accessCodeInput.value.trim()) {
+      formData.append("access_code", accessCodeInput.value.trim());
+    }
     for (const item of selectedFiles) {
       formData.append("files", item.file, item.file.name);
     }
@@ -367,8 +380,12 @@
         showError("Jumlah file melebihi batas maksimal " + config.maxFilesPerUpload + " file.");
       } else if (errCode === "NO_FILES_UPLOADED") {
         showError("Tidak ada file yang diterima. Silakan pilih file kembali.");
+      } else if (errCode === "INVALID_UPLOAD_CODE") {
+        showError("Kode akses toko salah atau belum diisi. Minta kode ke kasir.");
+      } else if (errCode === "RATE_LIMITED") {
+        showError("Terlalu banyak percobaan upload. Tunggu sebentar lalu coba lagi.");
       } else {
-        showError((parsed && parsed.message) || "Gagal mengirim file. Pastikan masih terhubung ke Wi-Fi toko.");
+        showError((parsed && parsed.message) || "Gagal mengirim file. Pastikan koneksi stabil.");
       }
       renderSelectedFiles();
     });

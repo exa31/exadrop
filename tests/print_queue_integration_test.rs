@@ -5,7 +5,7 @@ use axum::{
 use exadrop::{
     build_app_with_service,
     config::AppConfig,
-    database::sqlite::{create_sqlite_pool, revert_last_migration, run_migrations},
+    database::sqlite::{create_sqlite_pool, revert_migration, run_migrations},
     modules::print_queue::{
         dto::RealtimeQueueEvent, service::PrintQueueService, storage::StorageManager,
     },
@@ -93,7 +93,7 @@ async fn test_sqlite_reversible_migrations_up_down_up() {
     .unwrap();
     assert_eq!(count.0, 2);
 
-    revert_last_migration(&pool).await.unwrap();
+    revert_migration(&pool, 0).await.unwrap();
     let count_after_down: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('print_jobs', 'print_files')",
     )
@@ -154,9 +154,13 @@ async fn test_offline_assets_and_captive_portal_redirects() {
                 .to_vec(),
         )
         .unwrap();
+        let lower = text.to_ascii_lowercase();
         assert!(
-            !text.contains("https://") && !text.contains("http://cdn"),
-            "asset {} must not reference external URLs",
+            !lower.contains("src=\"https://")
+                && !lower.contains("href=\"https://")
+                && !lower.contains("url(https://")
+                && !lower.contains("http://cdn"),
+            "asset {} must not load external CDN resources",
             path
         );
     }

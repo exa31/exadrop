@@ -61,6 +61,7 @@ Buka halaman **[GitHub Releases](https://github.com/exa31/exadrop/releases)**:
 ### Dashboard Kasir (`/dashboard`, `/kasir`, `/admin`)
 - **Realtime SSE** (`/api/v1/realtime/sse`) — antrian baru langsung muncul tanpa refresh.
 - **Notifikasi Suara (*ding-dong!*)** berbasis Web Audio API (tanpa file audio eksternal) + tombol toggle & **Tes Suara** + toast notifikasi visual.
+- **Mode Online / Tunnel (Opsional)** — aktifkan **Cloudflare Quick Tunnel** (gratis tanpa akun), **Named Tunnel** (domain sendiri), atau **Custom URL** (ngrok/Tailscale) lengkap dengan **QR Code SVG offline**, isolasi keamanan otomatis (Dashboard Kasir & Explorer tetap terkunci lokal), rate limiting, Kode Akses Upload opsional, dan PIN Dashboard Jarak Jauh opsional.
 - Filter status (`Semua`, `Menunggu`, `Diproses`, `Selesai`) & pencarian cepat (`<search>`).
 - Aksi per file: **Preview** (lightbox gambar/PDF + tombol cetak), **Download**, dan **Explorer** (Finder / Windows Explorer / `xdg-open`).
 - Aksi per antrian: **Buka Folder**, **Proses**, **Tandai Selesai**, **Buka Lagi**, **Hapus**.
@@ -90,7 +91,11 @@ make desktop-dev    # Jalankan desktop app Tauri secara dev mode
 make desktop-build  # Build installer desktop (.dmg / .msi / .exe)
 ```
 
-Detail arsitektur workspace, skema SQLite, migrasi reversible, dan alur rilis CI/CD tersedia di **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
+## Dokumentasi Lengkap
+
+- **[Panduan Integrasi MikroTik](docs/MIKROTIK_SETUP.md)** — DHCP Static Lease, Firewall port `8080`, Walled Garden IP, Static DNS, `hotspot/login.html`.
+- **[Panduan Mode Online / Tunnel](docs/ONLINE_TUNNEL.md)** — Cloudflare Quick Tunnel, Named Tunnel domain sendiri, ngrok/Tailscale Funnel, QR Code offline, dan isolasi keamanan.
+- **[Panduan Pengembangan](docs/DEVELOPMENT.md)** — Arsitektur workspace, migrasi SQLite reversible, unit/integration tests, dan alur rilis CI/CD.
 
 ## Lisensi
 

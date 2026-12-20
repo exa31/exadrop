@@ -42,6 +42,9 @@ pub enum AppError {
     #[error("Conflict: {0}")]
     Conflict(String, String), // (message, code)
 
+    #[error("Too many requests: {0}")]
+    TooManyRequests(String, String), // (message, code)
+
     #[error("Database error: {0}")]
     Database(#[from] sqlx::Error),
 
@@ -68,6 +71,10 @@ impl AppError {
 
     pub fn conflict(message: impl Into<String>, code: impl Into<String>) -> Self {
         Self::Conflict(message.into(), code.into())
+    }
+
+    pub fn too_many_requests(message: impl Into<String>, code: impl Into<String>) -> Self {
+        Self::TooManyRequests(message.into(), code.into())
     }
 
     pub fn validation(message: impl Into<String>, details: Option<serde_json::Value>) -> Self {
@@ -159,6 +166,7 @@ impl IntoResponse for AppError {
             Self::Forbidden(msg, code) => (StatusCode::FORBIDDEN, code, msg, None),
             Self::NotFound(msg, code) => (StatusCode::NOT_FOUND, code, msg, None),
             Self::Conflict(msg, code) => (StatusCode::CONFLICT, code, msg, None),
+            Self::TooManyRequests(msg, code) => (StatusCode::TOO_MANY_REQUESTS, code, msg, None),
             Self::Database(err) => {
                 let (status, code, message) = parse_database_error(&err);
                 if status == StatusCode::INTERNAL_SERVER_ERROR {

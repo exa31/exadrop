@@ -35,6 +35,10 @@
           <span id="sound-toggle-label">Suara: Aktif</span>
         </button>
         <button type="button" class="btn btn-secondary btn-sm" id="test-sound-btn">Tes Suara</button>
+        <button type="button" class="btn btn-secondary btn-sm tunnel-btn" id="tunnel-btn">
+          <span class="tunnel-dot" id="tunnel-dot" aria-hidden="true"></span>
+          <span id="tunnel-btn-label">Mode Online: Mati</span>
+        </button>
         <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Panduan MikroTik</button>
         <a href="/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Halaman Upload</a>
       </div>
@@ -165,6 +169,104 @@
     </div>
     <div class="dialog-footer">
       <button type="button" class="btn btn-primary btn-sm" id="mikrotik-done-btn">Selesai</button>
+    </div>
+  </dialog>
+
+  <!-- Online / Tunnel Mode Modal Dialog -->
+  <dialog id="tunnel-dialog" class="tunnel-dialog" closedby="any" aria-labelledby="tunnel-title">
+    <div class="dialog-header">
+      <h1 id="tunnel-title">Mode Online / Tunnel &amp; QR Code</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="tunnel-close-btn">Tutup</button>
+    </div>
+    <div class="dialog-body">
+      <div class="tunnel-status-card" id="tunnel-status-card">
+        <div>
+          <strong id="tunnel-state-text">Status: Offline (LAN Saja)</strong>
+          <div class="tunnel-url-row">
+            <code class="lan-url-pill" id="tunnel-active-url">http://...</code>
+            <button type="button" class="btn btn-secondary btn-sm" id="tunnel-copy-url-btn">Salin Link</button>
+          </div>
+          <p class="tunnel-err-text" id="tunnel-error-text" hidden></p>
+        </div>
+        <div class="tunnel-power-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="tunnel-start-btn">Aktifkan Online</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="tunnel-stop-btn" hidden>Matikan Online</button>
+        </div>
+      </div>
+
+      <div class="tunnel-layout">
+        <div class="tunnel-form-col">
+          <form id="tunnel-form">
+            <div class="tunnel-field">
+              <label for="tunnel-mode-select">Mode Tunnel</label>
+              <select id="tunnel-mode-select" class="tunnel-input">
+                <option value="off">Mati (Offline LAN Wi-Fi Saja)</option>
+                <option value="cloudflare_quick">Cloudflare Quick Tunnel (Gratis, tanpa akun)</option>
+                <option value="cloudflare_named">Cloudflare Named Tunnel (Token domain sendiri)</option>
+                <option value="custom">Custom / External URL (ngrok / Tailscale / VPS)</option>
+              </select>
+            </div>
+
+            <div class="tunnel-bin-box" id="cloudflared-box">
+              <span id="cloudflared-status-text">Memeriksa cloudflared...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="install-cloudflared-btn" hidden>Download cloudflared</button>
+            </div>
+
+            <div class="tunnel-field" id="tunnel-token-group" hidden>
+              <label for="tunnel-token-input">Cloudflare Tunnel Token</label>
+              <input type="password" id="tunnel-token-input" class="tunnel-input" placeholder="Paste token eyJ... (kosongkan jika tidak diubah)">
+              <label class="tunnel-check-inline">
+                <input type="checkbox" id="tunnel-clear-token">
+                <span>Hapus token tersimpan</span>
+              </label>
+            </div>
+
+            <div class="tunnel-field" id="tunnel-url-group" hidden>
+              <label for="tunnel-custom-url-input">URL Publik (https://...)</label>
+              <input type="text" id="tunnel-custom-url-input" class="tunnel-input" placeholder="https://print.tokoku.com">
+            </div>
+
+            <label class="tunnel-check-inline" style="margin-bottom:0.85rem;">
+              <input type="checkbox" id="tunnel-auto-start">
+              <span>Aktifkan otomatis saat ExaDrop dibuka</span>
+            </label>
+
+            <hr class="tunnel-sep">
+
+            <div class="tunnel-field">
+              <label for="upload-access-code-input">Kode Akses Upload (Opsional — anti spam)</label>
+              <input type="text" id="upload-access-code-input" class="tunnel-input" maxlength="32" placeholder="Kosongkan agar pelanggan bebas upload">
+            </div>
+
+            <div class="tunnel-field">
+              <label for="remote-pin-input">PIN Dashboard Jarak Jauh (Opsional)</label>
+              <input type="password" id="remote-pin-input" class="tunnel-input" maxlength="32" placeholder="Min 4 karakter (kosong = hanya lokal PC kasir)">
+              <label class="tunnel-check-inline">
+                <input type="checkbox" id="clear-remote-pin">
+                <span>Hapus PIN (kunci dashboard lokal saja)</span>
+              </label>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-sm" id="tunnel-save-btn">Simpan Pengaturan</button>
+          </form>
+        </div>
+
+        <div class="tunnel-qr-col">
+          <div class="qr-card">
+            <div class="qr-tabs" role="group" aria-label="Pilih QR Code">
+              <button type="button" class="tab-btn" id="qr-tab-lan" aria-pressed="true">QR LAN</button>
+              <button type="button" class="tab-btn" id="qr-tab-tunnel" aria-pressed="false">QR Online</button>
+            </div>
+            <div class="qr-img-box">
+              <img id="tunnel-qr-img" src="/api/v1/tunnel/qr?target=lan" alt="QR Code upload ExaDrop" width="220" height="220">
+            </div>
+            <p class="qr-caption" id="qr-caption">Scan dari HP yang terhubung Wi-Fi toko</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary btn-sm" id="tunnel-done-btn">Tutup</button>
     </div>
   </dialog>
 

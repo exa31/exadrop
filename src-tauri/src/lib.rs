@@ -1,18 +1,23 @@
 use exadrop::{
-    bind_server_listener, build_app_with_service,
+    bind_server_listener, build_app_full,
     config::AppConfig,
     database::sqlite::{create_sqlite_pool, run_migrations},
-    modules::print_queue::{service::PrintQueueService, storage::StorageManager},
-    pkg::{logging::init_logger, realtime::RealtimeHub},
+    modules::{
+        print_queue::{service::PrintQueueService, storage::StorageManager},
+        tunnel::service::TunnelService,
+    },
+    pkg::{logging::init_logger, realtime::RealtimeHub, security::UploadRateLimiter},
     spawn_auto_cleanup_task,
 };
 use std::{net::SocketAddr, sync::Arc};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tracing::{error, info};
+
+struct TunnelState(Arc<TunnelService>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&app_data_dir)?;
@@ -26,7 +31,7 @@ pub fn run() {
                 "Starting ExaDrop desktop application..."
             );
 
-            let (listener, actual_port, axum_app, dashboard_url) =
+            let (listener, actual_port, axum_app, dashboard_url, tunnel_service) =
                 tauri::async_runtime::block_on(async {
                     let pool = create_sqlite_pool(&config.database_url)
                         .await
@@ -56,21 +61,46 @@ pub fn run() {
                     spawn_auto_cleanup_task(service.clone());
 
                     let (_ip, local_url) = service.resolve_public_endpoint();
+                    let bin_dir = app_data_dir.join("bin");
+                    let tunnel_service = Arc::new(TunnelService::with_default_repo(
+                        pool.clone(),
+                        hub.clone(),
+                        bin_dir,
+                        actual_port,
+                        local_url.clone(),
+                    ));
+                    tunnel_service.auto_start_if_enabled().await;
+
                     info!(
                         customer_url = %format!("{}/", local_url),
                         dashboard_url = %format!("{}/dashboard", local_url),
                         "ExaDrop embedded LAN server ready"
                     );
 
-                    let axum_app = build_app_with_service(config, pool, hub, service);
+                    let axum_app = build_app_full(
+                        config,
+                        pool,
+                        hub,
+                        service,
+                        Some(tunnel_service.clone()),
+                        UploadRateLimiter::default(),
+                    );
                     let dashboard_url = format!("http://127.0.0.1:{}/dashboard", actual_port);
 
-                    Ok::<_, String>((listener, actual_port, axum_app, dashboard_url))
+                    Ok::<_, String>((
+                        listener,
+                        actual_port,
+                        axum_app,
+                        dashboard_url,
+                        tunnel_service,
+                    ))
                 })
                 .map_err(|msg| {
                     error!(error = %msg, "ExaDrop startup failed");
                     msg
                 })?;
+
+            app.manage(TunnelState(tunnel_service));
 
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = axum::serve(
@@ -85,7 +115,7 @@ pub fn run() {
 
             let parsed_url: tauri::Url = dashboard_url.parse()?;
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(parsed_url))
-                .title(format!("ExaDrop — Dashboard Kasir (:{} )", actual_port).replace(" )", ")"))
+                .title(format!("ExaDrop — Dashboard Kasir (:{})", actual_port))
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(900.0, 620.0)
                 .center()
@@ -93,6 +123,17 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running ExaDrop desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building ExaDrop desktop application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(state) = app_handle.try_state::<TunnelState>() {
+                let svc = state.0.clone();
+                tauri::async_runtime::block_on(async move {
+                    let _ = svc.stop_tunnel().await;
+                });
+            }
+        }
+    });
 }

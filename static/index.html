@@ -15,9 +15,9 @@
       <div>
         <h1 class="shop-title" id="shop-name">ExaDrop Print Center</h1>
         <p class="shop-subtitle">Kirim file langsung ke PC kasir, tanpa login &amp; tanpa kuota.</p>
-        <span class="offline-badge">
+        <span class="offline-badge" id="connection-badge">
           <span class="offline-dot" aria-hidden="true"></span>
-          Jaringan Lokal Offline Siap
+          <span id="connection-badge-text">Jaringan Lokal Offline Siap</span>
         </span>
       </div>
     </header>
@@ -57,6 +57,22 @@
             aria-describedby="name-help"
           >
           <span class="field-hint" id="name-help">Agar kasir mudah membedakan file Anda.</span>
+        </div>
+
+        <div class="field" id="access-code-field" hidden>
+          <label for="access-code">Kode Akses Toko <span style="font-weight:400;color:#b91c1c;">(Wajib)</span></label>
+          <input
+            type="text"
+            id="access-code"
+            name="access_code"
+            maxlength="32"
+            placeholder="Minta kode upload ke kasir"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+          >
         </div>
 
         <fieldset class="picker-fieldset">

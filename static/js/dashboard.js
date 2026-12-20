@@ -33,7 +33,40 @@
   const soundToggleBtn = document.getElementById("sound-toggle-btn");
   const soundToggleLabel = document.getElementById("sound-toggle-label");
   const testSoundBtn = document.getElementById("test-sound-btn");
+  const tunnelBtn = document.getElementById("tunnel-btn");
+  const tunnelBtnLabel = document.getElementById("tunnel-btn-label");
   const mikrotikBtn = document.getElementById("mikrotik-btn");
+
+  const tunnelDialog = document.getElementById("tunnel-dialog");
+  const tunnelCloseBtn = document.getElementById("tunnel-close-btn");
+  const tunnelDoneBtn = document.getElementById("tunnel-done-btn");
+  const tunnelStatusCard = document.getElementById("tunnel-status-card");
+  const tunnelStateText = document.getElementById("tunnel-state-text");
+  const tunnelActiveUrl = document.getElementById("tunnel-active-url");
+  const tunnelCopyUrlBtn = document.getElementById("tunnel-copy-url-btn");
+  const tunnelErrorText = document.getElementById("tunnel-error-text");
+  const tunnelStartBtn = document.getElementById("tunnel-start-btn");
+  const tunnelStopBtn = document.getElementById("tunnel-stop-btn");
+  const tunnelForm = document.getElementById("tunnel-form");
+  const tunnelModeSelect = document.getElementById("tunnel-mode-select");
+  const cloudflaredBox = document.getElementById("cloudflared-box");
+  const cloudflaredStatusText = document.getElementById("cloudflared-status-text");
+  const installCloudflaredBtn = document.getElementById("install-cloudflared-btn");
+  const tunnelTokenGroup = document.getElementById("tunnel-token-group");
+  const tunnelTokenInput = document.getElementById("tunnel-token-input");
+  const tunnelClearToken = document.getElementById("tunnel-clear-token");
+  const tunnelUrlGroup = document.getElementById("tunnel-url-group");
+  const tunnelCustomUrlInput = document.getElementById("tunnel-custom-url-input");
+  const tunnelAutoStart = document.getElementById("tunnel-auto-start");
+  const uploadAccessCodeInput = document.getElementById("upload-access-code-input");
+  const remotePinInput = document.getElementById("remote-pin-input");
+  const clearRemotePin = document.getElementById("clear-remote-pin");
+  const qrTabLan = document.getElementById("qr-tab-lan");
+  const qrTabTunnel = document.getElementById("qr-tab-tunnel");
+  const tunnelQrImg = document.getElementById("tunnel-qr-img");
+  const qrCaption = document.getElementById("qr-caption");
+  let activeQrTarget = "lan";
+  let tunnelStatus = null;
 
   const statPending = document.getElementById("stat-pending");
   const statPrinting = document.getElementById("stat-printing");
@@ -190,7 +223,7 @@
   }
 
   function anyModalOpen() {
-    return previewDialog.open || confirmDialog.open || mikrotikDialog.open;
+    return previewDialog.open || confirmDialog.open || mikrotikDialog.open || tunnelDialog.open;
   }
 
   function showToast(title, message, variant) {
@@ -647,6 +680,196 @@
     }
   }
 
+  function syncTunnelModeVisibility() {
+    const mode = tunnelModeSelect.value;
+    tunnelTokenGroup.hidden = mode !== "cloudflare_named";
+    tunnelUrlGroup.hidden = mode !== "cloudflare_named" && mode !== "custom";
+    cloudflaredBox.hidden = mode !== "cloudflare_quick" && mode !== "cloudflare_named";
+  }
+
+  function updateQrPreview() {
+    const target = activeQrTarget === "tunnel" && tunnelStatus && tunnelStatus.public_url ? "tunnel" : "lan";
+    qrTabLan.setAttribute("aria-pressed", String(target === "lan"));
+    qrTabTunnel.setAttribute("aria-pressed", String(target === "tunnel"));
+    tunnelQrImg.src = "/api/v1/tunnel/qr?target=" + target + "&t=" + Date.now();
+    qrCaption.textContent =
+      target === "tunnel"
+        ? "Scan dari HP mana saja (paket data / luar toko)"
+        : "Scan dari HP yang terhubung Wi-Fi toko";
+  }
+
+  function applyTunnelStatus(data) {
+    tunnelStatus = data;
+    const isRunning = data.state === "running";
+    const isStarting = data.state === "starting";
+
+    tunnelBtn.classList.toggle("is-online", isRunning);
+    tunnelBtn.classList.toggle("is-starting", isStarting);
+    tunnelStatusCard.classList.toggle("is-online", isRunning);
+
+    if (isRunning) {
+      tunnelBtnLabel.textContent = "Online: Aktif";
+      tunnelStateText.textContent = "Status: Online Aktif";
+      tunnelActiveUrl.textContent = data.public_url || data.lan_url;
+      tunnelStartBtn.hidden = true;
+      tunnelStopBtn.hidden = false;
+    } else if (isStarting) {
+      tunnelBtnLabel.textContent = "Online: Menghubungkan...";
+      tunnelStateText.textContent = "Status: Menunggu URL Tunnel...";
+      tunnelActiveUrl.textContent = data.lan_url;
+      tunnelStartBtn.hidden = true;
+      tunnelStopBtn.hidden = false;
+    } else {
+      tunnelBtnLabel.textContent = "Mode Online: Mati";
+      tunnelStateText.textContent =
+        data.state === "error" ? "Status: Gagal terhubung" : "Status: Offline (LAN Saja)";
+      tunnelActiveUrl.textContent = data.lan_url;
+      tunnelStartBtn.hidden = false;
+      tunnelStopBtn.hidden = true;
+    }
+
+    if (data.last_error) {
+      tunnelErrorText.textContent = data.last_error;
+      tunnelErrorText.hidden = false;
+    } else {
+      tunnelErrorText.textContent = "";
+      tunnelErrorText.hidden = true;
+    }
+
+    if (data.cloudflared_installed) {
+      cloudflaredStatusText.textContent = "cloudflared siap digunakan.";
+      installCloudflaredBtn.hidden = true;
+    } else {
+      cloudflaredStatusText.textContent = "cloudflared belum terpasang.";
+      installCloudflaredBtn.hidden = false;
+    }
+
+    if (data.settings) {
+      tunnelModeSelect.value = data.settings.tunnel_mode || "off";
+      tunnelCustomUrlInput.value = data.settings.tunnel_custom_url || "";
+      tunnelAutoStart.checked = Boolean(data.settings.tunnel_auto_start);
+      uploadAccessCodeInput.value = data.settings.upload_access_code || "";
+      tunnelTokenInput.placeholder = data.settings.has_tunnel_token
+        ? "Token sudah tersimpan (kosongkan jika tidak diubah)"
+        : "Paste token eyJ...";
+      remotePinInput.placeholder = data.settings.has_remote_dashboard_pin
+        ? "PIN sudah aktif (kosongkan jika tidak diubah)"
+        : "Min 4 karakter (kosong = lokal saja)";
+      tunnelClearToken.checked = false;
+      clearRemotePin.checked = false;
+    }
+
+    syncTunnelModeVisibility();
+    if (tunnelDialog.open) updateQrPreview();
+  }
+
+  async function loadTunnelStatus() {
+    try {
+      const body = await apiJson("/api/v1/tunnel/status");
+      if (body && body.data) applyTunnelStatus(body.data);
+    } catch {
+      // Ignore if tunnel routes unavailable
+    }
+  }
+
+  async function openTunnelDialog() {
+    lastTriggerEl = document.activeElement;
+    await loadTunnelStatus();
+    tunnelDialog.showModal();
+    updateQrPreview();
+  }
+
+  tunnelBtn.addEventListener("click", openTunnelDialog);
+  tunnelCloseBtn.addEventListener("click", () => tunnelDialog.close());
+  tunnelDoneBtn.addEventListener("click", () => tunnelDialog.close());
+  tunnelModeSelect.addEventListener("change", syncTunnelModeVisibility);
+
+  qrTabLan.addEventListener("click", () => {
+    activeQrTarget = "lan";
+    updateQrPreview();
+  });
+  qrTabTunnel.addEventListener("click", () => {
+    activeQrTarget = "tunnel";
+    updateQrPreview();
+  });
+
+  tunnelCopyUrlBtn.addEventListener("click", () => {
+    const text = tunnelActiveUrl.textContent || "";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast("Link disalin", text, "success");
+      });
+    }
+  });
+
+  installCloudflaredBtn.addEventListener("click", async () => {
+    installCloudflaredBtn.disabled = true;
+    installCloudflaredBtn.textContent = "Mengunduh...";
+    try {
+      await apiJson("/api/v1/tunnel/install-cloudflared", { method: "POST" });
+      showToast("cloudflared siap", "Binary resmi berhasil diunduh.", "success");
+      await loadTunnelStatus();
+    } catch (err) {
+      showToast("Gagal mengunduh cloudflared", err.message, "error");
+    } finally {
+      installCloudflaredBtn.disabled = false;
+      installCloudflaredBtn.textContent = "Download cloudflared";
+    }
+  });
+
+  tunnelForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      tunnel_mode: tunnelModeSelect.value,
+      tunnel_token: tunnelTokenInput.value.trim() || null,
+      clear_tunnel_token: tunnelClearToken.checked,
+      tunnel_custom_url: tunnelCustomUrlInput.value.trim(),
+      tunnel_auto_start: tunnelAutoStart.checked,
+      upload_access_code: uploadAccessCodeInput.value.trim(),
+      remote_dashboard_pin: remotePinInput.value.trim() || null,
+      clear_remote_dashboard_pin: clearRemotePin.checked,
+    };
+    try {
+      const body = await apiJson("/api/v1/tunnel/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      tunnelTokenInput.value = "";
+      remotePinInput.value = "";
+      if (body && body.data) applyTunnelStatus(body.data);
+      showToast("Pengaturan disimpan", "Konfigurasi tunnel & keamanan diperbarui.", "success");
+    } catch (err) {
+      showToast("Gagal menyimpan", err.message, "error");
+    }
+  });
+
+  tunnelStartBtn.addEventListener("click", async () => {
+    tunnelStartBtn.disabled = true;
+    try {
+      const body = await apiJson("/api/v1/tunnel/start", { method: "POST" });
+      if (body && body.data) applyTunnelStatus(body.data);
+      showToast("Tunnel dijalankan", "Menghubungkan jalur online...", "info");
+    } catch (err) {
+      showToast("Gagal mengaktifkan tunnel", err.message, "error");
+    } finally {
+      tunnelStartBtn.disabled = false;
+    }
+  });
+
+  tunnelStopBtn.addEventListener("click", async () => {
+    tunnelStopBtn.disabled = true;
+    try {
+      const body = await apiJson("/api/v1/tunnel/stop", { method: "POST" });
+      if (body && body.data) applyTunnelStatus(body.data);
+      showToast("Mode online dimatikan", "ExaDrop kembali ke mode LAN lokal saja.", "info");
+    } catch (err) {
+      showToast("Gagal mematikan tunnel", err.message, "error");
+    } finally {
+      tunnelStopBtn.disabled = false;
+    }
+  });
+
   mikrotikBtn.addEventListener("click", openMikrotikGuide);
   mikrotikCloseBtn.addEventListener("click", () => mikrotikDialog.close());
   mikrotikDoneBtn.addEventListener("click", () => mikrotikDialog.close());
@@ -795,6 +1018,8 @@
         data.event === "cleanup_completed"
       ) {
         loadQueue();
+      } else if (data.event === "tunnel_status_changed") {
+        loadTunnelStatus();
       }
     };
 
@@ -822,5 +1047,6 @@
   updateSoundUI();
   loadConfig();
   loadQueue();
+  loadTunnelStatus();
   connectSse();
 })();

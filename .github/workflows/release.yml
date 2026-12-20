@@ -96,7 +96,7 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: release-assets/*
+          files: release-assets/**/*
           body: |
             ## ExaDrop ${{ steps.tag.outputs.name }} — Desktop Release (macOS & Windows)
 

@@ -4,7 +4,10 @@ pub mod database;
 pub mod modules;
 pub mod pkg;
 
-use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
+use axum::{
+    extract::State, middleware::from_fn_with_state, response::IntoResponse, routing::get, Json,
+    Router,
+};
 use chrono::Utc;
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
@@ -16,16 +19,23 @@ use crate::{
     config::AppConfig,
     modules::{
         print_queue::{
-            handler::print_queue_router, service::PrintQueueService, storage::StorageManager,
+            handler::{build_print_queue_router, require_cashier_access},
+            service::PrintQueueService,
+            storage::StorageManager,
         },
         realtime::realtime_router,
-        web::web_router,
+        tunnel::{
+            handler::{tunnel_admin_router, tunnel_unlock_router},
+            service::TunnelService,
+        },
+        web::web_router_with_tunnel,
     },
     pkg::{
         idempotency::{idempotency_layer, IdempotencyStore},
         logging::middleware::create_trace_layer,
         realtime::RealtimeHub,
         response::BaseResponse,
+        security::UploadRateLimiter,
     },
 };
 
@@ -40,6 +50,7 @@ pub async fn api_info_handler() -> impl IntoResponse {
     BaseResponse::success(
         json!({
             "app": "ExaDrop",
+            "version": env!("CARGO_PKG_VERSION"),
             "status": "running",
             "time": Utc::now().to_rfc3339()
         }),
@@ -67,6 +78,7 @@ pub async fn health_check_handler(State(state): State<AppState>) -> Json<Value> 
     Json(json!({
         "status": if is_healthy { "healthy" } else { "degraded" },
         "app": state.config.app_name,
+        "version": env!("CARGO_PKG_VERSION"),
         "environment": state.config.environment,
         "database": db_status,
         "database_engine": "sqlite",
@@ -76,6 +88,7 @@ pub async fn health_check_handler(State(state): State<AppState>) -> Json<Value> 
             "realtime_ws": state.config.realtime_ws_enabled,
             "realtime_sse": state.config.realtime_sse_enabled,
             "auto_cleanup": state.config.auto_cleanup_enabled,
+            "online_tunnel": true,
         },
         "timestamp": Utc::now().to_rfc3339()
     }))
@@ -100,16 +113,55 @@ pub fn build_app_with_service(
     hub: Arc<RealtimeHub>,
     print_queue_service: Arc<PrintQueueService>,
 ) -> Router {
+    build_app_full(
+        config,
+        pool,
+        hub,
+        print_queue_service,
+        None,
+        UploadRateLimiter::default(),
+    )
+}
+
+pub fn build_app_full(
+    config: AppConfig,
+    pool: SqlitePool,
+    hub: Arc<RealtimeHub>,
+    print_queue_service: Arc<PrintQueueService>,
+    tunnel_service: Option<Arc<TunnelService>>,
+    rate_limiter: UploadRateLimiter,
+) -> Router {
     let state = AppState {
         config: config.clone(),
         pool,
         hub: hub.clone(),
     };
 
+    let realtime_routes = realtime_router(hub).layer(from_fn_with_state(
+        tunnel_service.clone(),
+        require_cashier_access,
+    ));
+
     let mut api_routes = Router::new()
         .route("/info", get(api_info_handler))
-        .nest("/realtime", realtime_router(hub))
-        .nest("/print-queue", print_queue_router(print_queue_service));
+        .nest("/realtime", realtime_routes)
+        .nest(
+            "/print-queue",
+            build_print_queue_router(
+                print_queue_service,
+                tunnel_service.clone(),
+                rate_limiter.clone(),
+            ),
+        );
+
+    if let Some(tunnel_svc) = &tunnel_service {
+        let admin = tunnel_admin_router(tunnel_svc.clone()).layer(from_fn_with_state(
+            tunnel_service.clone(),
+            require_cashier_access,
+        ));
+        let unlock = tunnel_unlock_router(tunnel_svc.clone(), rate_limiter);
+        api_routes = api_routes.nest("/tunnel", admin.merge(unlock));
+    }
 
     if config.idempotency_enabled {
         let idempotency_store = Arc::new(IdempotencyStore::new(
@@ -126,7 +178,7 @@ pub fn build_app_with_service(
         .with_state(state);
 
     Router::new()
-        .merge(web_router())
+        .merge(web_router_with_tunnel(tunnel_service))
         .merge(health_router)
         .nest("/api/v1", api_routes)
         .layer(create_trace_layer::<axum::body::Body>())
@@ -192,7 +244,6 @@ pub fn spawn_auto_cleanup_task(service: Arc<PrintQueueService>) {
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval_mins * 60));
-        // Skip immediate tick at startup
         ticker.tick().await;
         loop {
             ticker.tick().await;

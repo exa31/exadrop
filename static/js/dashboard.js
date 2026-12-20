@@ -37,6 +37,9 @@
   const tunnelBtnLabel = document.getElementById("tunnel-btn-label");
   const multipcBtn = document.getElementById("multipc-btn");
   const mikrotikBtn = document.getElementById("mikrotik-btn");
+  const remoteModeBanner = document.getElementById("remote-mode-banner");
+  const remoteModeText = document.getElementById("remote-mode-text");
+  const remoteModeBackBtn = document.getElementById("remote-mode-back-btn");
 
   const multipcDialog = document.getElementById("multipc-dialog");
   const multipcCloseBtn = document.getElementById("multipc-close-btn");
@@ -143,7 +146,7 @@
   const countPrinting = document.getElementById("count-printing");
   const countCompleted = document.getElementById("count-completed");
 
-  const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+  const tabBtns = Array.from(document.querySelectorAll(".filter-tabs .tab-btn"));
   const searchInput = document.getElementById("queue-search");
   const refreshBtn = document.getElementById("refresh-btn");
   const cleanupHintEl = document.getElementById("auto-cleanup-info");
@@ -1299,8 +1302,6 @@
 
       const link = document.createElement("a");
       link.href = peer.dashboard_url;
-      link.target = "_blank";
-      link.rel = "noopener";
       link.className = "btn btn-primary btn-sm";
       link.textContent = "Buka Dashboard";
 
@@ -1373,7 +1374,7 @@
     if (!raw.endsWith("/dashboard")) {
       raw += "/dashboard";
     }
-    window.open(raw, "_blank", "noopener");
+    window.location.href = raw;
   });
 
   mpMtScanBtn.addEventListener("click", async () => {
@@ -1633,6 +1634,23 @@
     },
     { once: true }
   );
+
+  const isRemoteHost =
+    window.location.hostname !== "127.0.0.1" &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "[::1]";
+  if (isRemoteHost) {
+    if (remoteModeBanner && remoteModeText) {
+      remoteModeText.textContent =
+        "Mode Multi-PC: terhubung ke PC Server Utama (" + window.location.host + ")";
+      remoteModeBanner.hidden = false;
+    }
+    if (remoteModeBackBtn) {
+      remoteModeBackBtn.href = "http://127.0.0.1:8080/dashboard";
+    }
+    if (multipcBtn) multipcBtn.hidden = true;
+    if (mikrotikBtn) mikrotikBtn.hidden = true;
+  }
 
   updateSoundUI();
   loadConfig();

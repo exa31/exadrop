@@ -163,7 +163,34 @@ async fn test_offline_assets_and_captive_portal_redirects() {
             "asset {} must not load external CDN resources",
             path
         );
+        if path == "/dashboard" {
+            assert!(
+                text.contains(&format!(
+                    "/assets/js/dashboard.js?v={}",
+                    env!("CARGO_PKG_VERSION")
+                )),
+                "/dashboard must inject versioned cache-busting asset URLs"
+            );
+        }
     }
+
+    let js_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/js/dashboard.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        js_resp
+            .headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-cache, must-revalidate")
+    );
 
     for probe in [
         "/generate_204",

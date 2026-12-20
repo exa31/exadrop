@@ -5,7 +5,7 @@ use axum::{
     routing::get,
     Router,
 };
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, sync::OnceLock};
 
 use crate::{
     modules::tunnel::service::TunnelService,
@@ -21,6 +21,59 @@ const CUSTOMER_JS: &str = include_str!("../../../static/js/customer.js");
 const DASHBOARD_JS: &str = include_str!("../../../static/js/dashboard.js");
 const LOGO_SVG: &str = include_str!("../../../static/assets/logo.svg");
 const POSTER_QR_HTML: &str = include_str!("../../../static/poster-qr.html");
+
+fn versioned_html(raw: &'static str) -> String {
+    let ver = env!("CARGO_PKG_VERSION");
+    let mut out = raw.to_string();
+    for asset in [
+        "/assets/css/common.css",
+        "/assets/css/customer.css",
+        "/assets/css/dashboard.css",
+        "/assets/js/customer.js",
+        "/assets/js/dashboard.js",
+    ] {
+        let with_ver = format!("{}?v={}", asset, ver);
+        out = out.replace(
+            &format!("href=\"{}\"", asset),
+            &format!("href=\"{}\"", with_ver),
+        );
+        out = out.replace(
+            &format!("src=\"{}\"", asset),
+            &format!("src=\"{}\"", with_ver),
+        );
+    }
+    out
+}
+
+fn index_html() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| versioned_html(INDEX_HTML))
+}
+
+fn dashboard_html() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| versioned_html(DASHBOARD_HTML))
+}
+
+fn poster_qr_html() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| versioned_html(POSTER_QR_HTML))
+}
+
+fn html_response(status: StatusCode, body: &'static str) -> Response {
+    (
+        status,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/html; charset=utf-8"),
+            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        body,
+    )
+        .into_response()
+}
 
 const BLOCKED_DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <html lang="id">
@@ -118,8 +171,8 @@ pub fn web_router_with_tunnel(tunnel: Option<Arc<TunnelService>>) -> Router {
         .with_state(tunnel)
 }
 
-async fn customer_page() -> Html<&'static str> {
-    Html(INDEX_HTML)
+async fn customer_page() -> Response {
+    html_response(StatusCode::OK, index_html())
 }
 
 async fn poster_qr_page(
@@ -129,13 +182,13 @@ async fn poster_qr_page(
 ) -> Response {
     let peer = connect_info.map(|c| c.0 .0);
     if is_direct_loopback_request(&headers, peer) {
-        return Html(POSTER_QR_HTML).into_response();
+        return html_response(StatusCode::OK, poster_qr_html());
     }
     if let Some(tunnel_svc) = tunnel {
         if let Some(expected_hash) = tunnel_svc.remote_pin_hash().await {
             if let Some(cookie_val) = extract_cookie(&headers, CASHIER_COOKIE_NAME) {
                 if secure_eq(&cookie_val, &expected_hash) {
-                    return Html(POSTER_QR_HTML).into_response();
+                    return html_response(StatusCode::OK, poster_qr_html());
                 }
             }
             return (StatusCode::UNAUTHORIZED, Html(PIN_UNLOCK_HTML)).into_response();
@@ -151,14 +204,14 @@ async fn dashboard_page(
 ) -> Response {
     let peer = connect_info.map(|c| c.0 .0);
     if is_direct_loopback_request(&headers, peer) {
-        return Html(DASHBOARD_HTML).into_response();
+        return html_response(StatusCode::OK, dashboard_html());
     }
 
     if let Some(tunnel_svc) = tunnel {
         if let Some(expected_hash) = tunnel_svc.remote_pin_hash().await {
             if let Some(cookie_val) = extract_cookie(&headers, CASHIER_COOKIE_NAME) {
                 if secure_eq(&cookie_val, &expected_hash) {
-                    return Html(DASHBOARD_HTML).into_response();
+                    return html_response(StatusCode::OK, dashboard_html());
                 }
             }
             return (StatusCode::UNAUTHORIZED, Html(PIN_UNLOCK_HTML)).into_response();
@@ -191,7 +244,7 @@ fn asset_response(content_type: &'static str, body: &'static str) -> Response {
             ),
             (
                 header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=3600"),
+                HeaderValue::from_static("no-cache, must-revalidate"),
             ),
         ],
         body,

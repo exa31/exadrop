@@ -37,6 +37,9 @@
   const tunnelBtnLabel = document.getElementById("tunnel-btn-label");
   const multipcBtn = document.getElementById("multipc-btn");
   const mikrotikBtn = document.getElementById("mikrotik-btn");
+  const openBrowserBtn = document.getElementById("open-browser-btn");
+  const openUploadBtn = document.getElementById("open-upload-btn");
+  const mpManualInappBtn = document.getElementById("mp-manual-inapp-btn");
   const remoteModeBanner = document.getElementById("remote-mode-banner");
   const remoteModeText = document.getElementById("remote-mode-text");
   const remoteModeBackBtn = document.getElementById("remote-mode-back-btn");
@@ -695,11 +698,46 @@
     }
   }
 
+  function isLoopbackOrigin() {
+    return (
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "[::1]"
+    );
+  }
+
+  async function openInSystemBrowser(targetUrl) {
+    let fullUrl = targetUrl;
+    try {
+      fullUrl = new URL(targetUrl, window.location.origin).href;
+    } catch {
+      fullUrl = targetUrl;
+    }
+    if (isLoopbackOrigin()) {
+      try {
+        await apiJson("/api/v1/peers/open-browser", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: fullUrl }),
+        });
+        showToast("Membuka browser", fullUrl, "info");
+        return;
+      } catch {
+        // Fallback below if running in a non-desktop context
+      }
+    }
+    window.open(fullUrl, "_blank", "noopener");
+  }
+
   function openPreview(file) {
     lastTriggerEl = document.activeElement;
     previewTitle.textContent = file.original_name;
     previewStage.textContent = "";
     previewNewtabLink.href = file.preview_url;
+    previewNewtabLink.onclick = (e) => {
+      e.preventDefault();
+      openInSystemBrowser(file.preview_url);
+    };
     previewDownloadLink.href = file.download_url;
     previewDownloadLink.setAttribute("download", file.original_name);
 
@@ -717,16 +755,7 @@
     }
 
     previewPrintBtn.onclick = () => {
-      const win = window.open(file.preview_url, "_blank", "noopener");
-      if (win) {
-        win.addEventListener("load", () => {
-          try {
-            win.print();
-          } catch {
-            // User can print directly from opened tab
-          }
-        });
-      }
+      openInSystemBrowser(file.preview_url);
     };
 
     previewDialog.showModal();
@@ -1300,13 +1329,26 @@
         (peer.has_remote_pin ? "PIN Aktif" : "Belum Ada PIN di PC Utama");
       meta.appendChild(sub);
 
+      const btnWrap = document.createElement("div");
+      btnWrap.style.display = "flex";
+      btnWrap.style.gap = "0.4rem";
+      btnWrap.style.flexWrap = "wrap";
+
+      const browserBtn = document.createElement("button");
+      browserBtn.type = "button";
+      browserBtn.className = "btn btn-primary btn-sm";
+      browserBtn.textContent = "Buka di Browser";
+      browserBtn.addEventListener("click", () => openInSystemBrowser(peer.dashboard_url));
+
       const link = document.createElement("a");
       link.href = peer.dashboard_url;
-      link.className = "btn btn-primary btn-sm";
-      link.textContent = "Buka Dashboard";
+      link.className = "btn btn-secondary btn-sm";
+      link.textContent = "Buka di App";
 
+      btnWrap.appendChild(browserBtn);
+      btnWrap.appendChild(link);
       card.appendChild(meta);
-      card.appendChild(link);
+      card.appendChild(btnWrap);
       mpPeersList.appendChild(card);
     }
   }
@@ -1363,10 +1405,9 @@
   mpTabSwitch.addEventListener("click", () => switchMpTab("switch"));
   mpScanPeersBtn.addEventListener("click", scanLanPeers);
 
-  mpManualForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    let raw = mpManualHost.value.trim();
-    if (!raw) return;
+  function normalizeDashboardUrl(input) {
+    let raw = (input || "").trim();
+    if (!raw) return "";
     if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
       raw = "http://" + raw;
     }
@@ -1374,8 +1415,36 @@
     if (!raw.endsWith("/dashboard")) {
       raw += "/dashboard";
     }
-    window.location.href = raw;
+    return raw;
+  }
+
+  mpManualForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const url = normalizeDashboardUrl(mpManualHost.value);
+    if (!url) return;
+    openInSystemBrowser(url);
   });
+
+  if (mpManualInappBtn) {
+    mpManualInappBtn.addEventListener("click", () => {
+      const url = normalizeDashboardUrl(mpManualHost.value);
+      if (!url) return;
+      window.location.href = url;
+    });
+  }
+
+  if (openBrowserBtn) {
+    openBrowserBtn.addEventListener("click", () => {
+      openInSystemBrowser(window.location.href);
+    });
+  }
+
+  if (openUploadBtn) {
+    openUploadBtn.addEventListener("click", () => {
+      const base = (appConfig && appConfig.local_url) || window.location.origin;
+      openInSystemBrowser(base.replace(/\/+$/, "") + "/");
+    });
+  }
 
   mpMtScanBtn.addEventListener("click", async () => {
     mpMtScanBtn.disabled = true;
@@ -1650,6 +1719,7 @@
     }
     if (multipcBtn) multipcBtn.hidden = true;
     if (mikrotikBtn) mikrotikBtn.hidden = true;
+    if (openBrowserBtn) openBrowserBtn.hidden = true;
   }
 
   updateSoundUI();

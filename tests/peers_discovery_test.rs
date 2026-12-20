@@ -1,5 +1,6 @@
 use exadrop::modules::peers::{
-    discover_peers, parse_peer_announcement, spawn_peer_responder, PEER_ANNOUNCE_MAGIC,
+    discover_peers, parse_peer_announcement, spawn_peer_responder, validate_browser_url,
+    PEER_ANNOUNCE_MAGIC,
 };
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
@@ -59,4 +60,22 @@ async fn test_udp_peer_responder_and_discovery_loopback() {
         test_port,
         peers
     );
+}
+
+#[test]
+fn test_validate_browser_url_security() {
+    assert_eq!(
+        validate_browser_url("http://127.0.0.1:8080/poster-qr?target=wifi&ssid=PRINT-EXADROP")
+            .unwrap(),
+        "http://127.0.0.1:8080/poster-qr?target=wifi&ssid=PRINT-EXADROP"
+    );
+    assert_eq!(
+        validate_browser_url("  https://print.tokoku.com/  ").unwrap(),
+        "https://print.tokoku.com/"
+    );
+    assert!(validate_browser_url("file:///etc/passwd").is_err());
+    assert!(validate_browser_url("javascript:alert(1)").is_err());
+    assert!(validate_browser_url("http://127.0.0.1:8080/a b").is_err());
+    assert!(validate_browser_url("http://").is_err());
+    assert!(validate_browser_url("cmd.exe").is_err());
 }

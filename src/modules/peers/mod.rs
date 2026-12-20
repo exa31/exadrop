@@ -1,4 +1,9 @@
-use axum::{extract::State, response::IntoResponse, routing::get, Router};
+use axum::{
+    extract::State,
+    response::IntoResponse,
+    routing::{get, post},
+    Router,
+};
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{
@@ -8,10 +13,12 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::net::UdpSocket;
+use validator::Validate;
 
 use crate::{
+    constants::codes::CODE_BAD_REQUEST,
     modules::{print_queue::storage::detect_local_ipv4, tunnel::service::TunnelService},
-    pkg::response::BaseResponse,
+    pkg::{errors::AppError, response::BaseResponse, validation::ValidatedJson},
 };
 
 pub const PEER_DISCOVERY_PORT: u16 = 45871;
@@ -262,11 +269,98 @@ pub async fn discover_peers(
     found.into_values().collect()
 }
 
+#[derive(Debug, Clone, Deserialize, Validate)]
+pub struct OpenBrowserRequest {
+    #[validate(length(min = 8, max = 512, message = "Valid URL is required"))]
+    pub url: String,
+}
+
+/// Validates that a URL is strictly `http://` or `https://` with no whitespace or control characters.
+pub fn validate_browser_url(raw: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return Err(AppError::bad_request(
+            "Invalid URL length",
+            CODE_BAD_REQUEST,
+        ));
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_ascii_whitespace())
+    {
+        return Err(AppError::bad_request(
+            "URL must not contain whitespace or control characters",
+            CODE_BAD_REQUEST,
+        ));
+    }
+    let rest = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .ok_or_else(|| {
+            AppError::bad_request(
+                "Only http:// and https:// URLs can be opened in the browser",
+                CODE_BAD_REQUEST,
+            )
+        })?;
+    let host_part = rest.split('/').next().unwrap_or("");
+    if host_part.is_empty() {
+        return Err(AppError::bad_request(
+            "URL must include a valid host",
+            CODE_BAD_REQUEST,
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Opens a validated `http(s)://` URL in the OS default browser (Chrome / Safari / Edge).
+/// Uses `rundll32 url.dll,FileProtocolHandler` on Windows (never `cmd /C start`) to prevent
+/// `&` query parameter truncation or shell injection.
+pub fn open_url_in_os_browser(url: &str) -> Result<(), AppError> {
+    let clean = validate_browser_url(url)?;
+
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("open");
+        c.arg(&clean);
+        c
+    };
+
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", &clean]);
+        c
+    };
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("xdg-open");
+        c.arg(&clean);
+        c
+    };
+
+    cmd.spawn().map_err(|e| {
+        tracing::error!(error = %e, url = %clean, "Failed to open URL in OS browser");
+        AppError::internal(format!("Failed to launch system browser: {}", e))
+    })?;
+
+    tracing::info!(url = %clean, "Opened URL in OS default browser");
+    Ok(())
+}
+
 pub fn peers_router(local_port: u16, tunnel: Option<Arc<TunnelService>>) -> Router {
     let state = PeersState { local_port, tunnel };
     Router::new()
         .route("/discover", get(discover_peers_handler))
+        .route("/open-browser", post(open_browser_handler))
         .with_state(state)
+}
+
+async fn open_browser_handler(
+    ValidatedJson(payload): ValidatedJson<OpenBrowserRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    open_url_in_os_browser(&payload.url)?;
+    Ok(BaseResponse::ok_msg("Opened URL in system browser"))
 }
 
 async fn discover_peers_handler(State(state): State<PeersState>) -> impl IntoResponse {

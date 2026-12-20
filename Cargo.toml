@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "exadrop"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2021"
 default-run = "exadrop-server"
 description = "ExaDrop — Offline-first LAN Print & Captive Portal Upload Server (Axum + SQLite)"

@@ -243,6 +243,7 @@
       </div>
       <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
         <button type="button" class="btn btn-primary btn-sm" id="btn-print">Cetak Poster</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-browser">Buka di Browser</button>
         <a href="#" class="btn btn-secondary btn-sm" id="btn-dl-svg" download="exadrop-qr.svg">Download SVG</a>
         <a href="/dashboard" class="btn btn-ghost btn-sm">Kembali</a>
       </div>
@@ -329,14 +330,20 @@
     (function () {
       const params = new URLSearchParams(window.location.search);
       const initialTarget = params.get("target");
+      const initialMode = params.get("mode");
       let mode =
-        initialTarget === "tunnel"
+        initialMode && ["duo", "wifi", "domain", "online"].includes(initialMode)
+          ? initialMode
+          : initialTarget === "tunnel"
           ? "online"
           : initialTarget === "wifi"
           ? "wifi"
           : initialTarget === "lan" || initialTarget === "domain"
           ? "domain"
           : "duo";
+      const initialSsid = params.get("ssid");
+      const initialUrl = params.get("url");
+      const initialShop = params.get("shop");
       let lanUrl = window.location.origin;
       let domainUrl = "http://print.lokal:8080";
       let publicUrl = null;
@@ -349,6 +356,7 @@
       const btnDomain = document.getElementById("btn-domain");
       const btnOnline = document.getElementById("btn-online");
       const btnPrint = document.getElementById("btn-print");
+      const btnOpenBrowser = document.getElementById("btn-open-browser");
       const btnDlSvg = document.getElementById("btn-dl-svg");
       const useDomainBtn = document.getElementById("use-domain-btn");
       const useIpBtn = document.getElementById("use-ip-btn");
@@ -454,6 +462,26 @@
       btnDomain.addEventListener("click", () => { mode = "domain"; render(); });
       btnOnline.addEventListener("click", () => { mode = "online"; render(); });
       btnPrint.addEventListener("click", () => window.print());
+      if (btnOpenBrowser) {
+        btnOpenBrowser.addEventListener("click", async () => {
+          const u = new URL("/poster-qr", window.location.origin);
+          u.searchParams.set("mode", mode);
+          if (inSsid.value.trim()) u.searchParams.set("ssid", inSsid.value.trim());
+          if (inUrl.value.trim()) u.searchParams.set("url", inUrl.value.trim());
+          if (inShop.value.trim()) u.searchParams.set("shop", inShop.value.trim());
+          try {
+            const res = await fetch("/api/v1/peers/open-browser", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: u.href }),
+            });
+            if (res.ok) return;
+          } catch {
+            // Fallback below
+          }
+          window.open(u.href, "_blank", "noopener");
+        });
+      }
       useDomainBtn.addEventListener("click", () => { inUrl.value = domainUrl; render(); });
       useIpBtn.addEventListener("click", () => { inUrl.value = lanUrl; render(); });
 
@@ -465,15 +493,20 @@
         });
       }
 
+      if (initialSsid) inSsid.value = initialSsid;
+      if (initialShop) inShop.value = initialShop;
+
       fetch("/api/v1/print-queue/config")
         .then((r) => (r.ok ? r.json() : null))
         .then((body) => {
           if (body && body.data) {
-            if (body.data.shop_name) inShop.value = body.data.shop_name;
+            if (!initialShop && body.data.shop_name) inShop.value = body.data.shop_name;
             if (body.data.local_url) lanUrl = body.data.local_url;
             if (body.data.port) {
               domainUrl = Number(body.data.port) === 80 ? "http://print.lokal" : "http://print.lokal:" + body.data.port;
-              inUrl.value = domainUrl;
+              inUrl.value = initialUrl || domainUrl;
+            } else if (initialUrl) {
+              inUrl.value = initialUrl;
             }
             if (body.data.public_url) publicUrl = body.data.public_url;
           }

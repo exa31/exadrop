@@ -42,7 +42,8 @@
         <a href="/poster-qr" class="btn btn-secondary btn-sm" id="poster-qr-btn">Cetak QR</a>
         <button type="button" class="btn btn-secondary btn-sm" id="multipc-btn">Multi-PC / Pindah</button>
         <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Setup MikroTik</button>
-        <a href="/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Halaman Upload</a>
+        <button type="button" class="btn btn-secondary btn-sm" id="open-browser-btn">Buka di Browser</button>
+        <button type="button" class="btn btn-primary btn-sm" id="open-upload-btn">Halaman Upload</button>
       </div>
     </div>
   </header>
@@ -420,7 +421,10 @@
             <label for="mp-manual-host">Atau Masukkan IP / Alamat PC Server Utama (Manual)</label>
             <input type="text" id="mp-manual-host" class="tunnel-input" placeholder="Contoh: 192.168.1.35:8080">
           </div>
-          <button type="submit" class="btn btn-secondary btn-sm">Buka Dashboard PC Utama</button>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+            <button type="submit" class="btn btn-primary btn-sm">Buka di Browser</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="mp-manual-inapp-btn">Buka di App Ini</button>
+          </div>
         </form>
       </div>
 

@@ -314,6 +314,7 @@ async fn test_mikrotik_routes_blocked_from_tunnel_even_with_pin_and_poster_is_of
         ("POST", "/api/v1/mikrotik/remove-virtual-ap"),
         ("POST", "/api/v1/mikrotik/switch-server"),
         ("GET", "/api/v1/peers/discover"),
+        ("POST", "/api/v1/peers/open-browser"),
     ] {
         let r = app
             .clone()

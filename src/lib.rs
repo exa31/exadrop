@@ -151,8 +151,6 @@ pub fn build_app_full(
     let mikrotik_routes = mikrotik_router(mikrotik_svc).layer(from_fn(require_local_lan_only));
     let peer_routes =
         peers_router(config.port, tunnel_service.clone()).layer(from_fn(require_local_lan_only));
-    let peer_routes = peers_router(config.port, tunnel_service.clone())
-        .layer(from_fn(require_local_lan_only));
 
     let mut api_routes = Router::new()
         .route("/info", get(api_info_handler))

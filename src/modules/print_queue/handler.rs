@@ -31,8 +31,8 @@ use crate::{
         errors::AppError,
         response::BaseResponse,
         security::{
-            extract_cookie, extract_real_client_ip, is_direct_loopback_request,
-            is_public_tunnel_request, secure_eq, UploadRateLimiter, CASHIER_COOKIE_NAME,
+            extract_cookie, extract_real_client_ip, is_direct_loopback_request, secure_eq,
+            UploadRateLimiter, CASHIER_COOKIE_NAME,
         },
         validation::ValidatedJson,
     },
@@ -93,7 +93,8 @@ pub fn build_print_queue_router(
     public_routes.merge(cashier_routes).merge(local_only_routes)
 }
 
-/// Middleware blocking public tunnel requests from cashier APIs unless unlocked with a valid PIN cookie.
+/// Middleware blocking non-loopback requests (Wi-Fi/LAN or tunnel) from cashier APIs
+/// unless unlocked with a valid PIN cookie.
 pub async fn require_cashier_access(
     State(tunnel): State<Option<Arc<TunnelService>>>,
     req: Request,
@@ -103,7 +104,7 @@ pub async fn require_cashier_access(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0);
-    if !is_public_tunnel_request(req.headers(), peer) {
+    if is_direct_loopback_request(req.headers(), peer) {
         return next.run(req).await;
     }
 
@@ -118,7 +119,7 @@ pub async fn require_cashier_access(
     }
 
     AppError::forbidden(
-        "Cashier access is restricted to the local shop network",
+        "Cashier access is restricted to the cashier computer",
         CODE_LOCAL_ACCESS_ONLY,
     )
     .into_response()
@@ -140,15 +141,16 @@ pub async fn require_direct_local(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
-/// Middleware blocking public tunnel requests unconditionally (even if a remote PIN cookie is present).
+/// Middleware restricting MikroTik setup strictly to direct loopback connections
+/// on the cashier computer (never reachable from Wi-Fi/LAN or tunnel, even with PIN).
 pub async fn require_local_lan_only(req: Request, next: Next) -> Response {
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0);
-    if is_public_tunnel_request(req.headers(), peer) {
+    if !is_direct_loopback_request(req.headers(), peer) {
         return AppError::forbidden(
-            "MikroTik setup is only allowed from the local shop network",
+            "MikroTik setup is only allowed directly on the cashier computer",
             CODE_LOCAL_ACCESS_ONLY,
         )
         .into_response();

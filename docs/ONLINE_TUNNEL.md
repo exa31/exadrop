@@ -6,11 +6,11 @@ Secara bawaan, **ExaDrop** bekerja **100% offline-first** di jaringan Wi-Fi Mikr
 
 ## Cara Kerja Keamanan (Default Aman)
 
-Saat ExaDrop diakses dari internet melalui tunnel (terdeteksi dari header `CF-Connecting-IP` / `X-Forwarded-For` atau IP publik):
+Saat ExaDrop diakses oleh klien **non-loopback** (baik dari Wi-Fi/LAN lokal maupun internet melalui tunnel):
 
-- **Diizinkan untuk publik:** Halaman upload pelanggan (`/`), aset statis (`/assets/*`), config publik (`/api/v1/print-queue/config`), dan endpoint upload (`POST /api/v1/print-queue/uploads`).
-- **Diblokir otomatis (`403 LOCAL_ACCESS_ONLY`):** Dashboard Kasir (`/dashboard`), daftar antrian (`/jobs`), preview/download file (`/files`), pembersihan (`/cleanup`), pengaturan tunnel (`/tunnel`), dan stream realtime (`/realtime/sse`).
-- **Selalu terkunci lokal (`127.0.0.1`):** Aksi sistem operasi (**Buka Folder** & **Tampilkan di Explorer/Finder**) tidak pernah dapat dipicu dari internet.
+- **Diizinkan untuk pelanggan:** Halaman upload pelanggan (`/`), aset statis (`/assets/*`), config publik (`/api/v1/print-queue/config`), dan endpoint upload (`POST /api/v1/print-queue/uploads`).
+- **Diblokir otomatis (`403 LOCAL_ACCESS_ONLY`):** Dashboard Kasir (`/dashboard`, `/kasir`, `/admin`), Poster QR (`/poster-qr`), daftar antrian (`/jobs`), preview/download file (`/files`), pembersihan (`/cleanup`), pengaturan tunnel (`/tunnel`), Setup MikroTik (`/mikrotik`), dan stream realtime (`/realtime/sse`).
+- **Selalu terkunci di PC Kasir (`127.0.0.1`):** Setup MikroTik (`/api/v1/mikrotik/*`) dan aksi sistem operasi (**Buka Folder** & **Tampilkan di Explorer/Finder**) tidak pernah dapat dipicu dari Wi-Fi/LAN maupun internet, meskipun PIN jarak jauh aktif.
 - **Bebas Upload tanpa Kode:** Pelanggan cukup membuka link/QR lalu langsung kirim file tanpa perlu memasukkan kode akses.
 - **Anti-Spam:** Rate limiter otomatis (`20 upload / 10 menit` per IP) tetap aktif untuk mencegah spam.
 - **PIN Dashboard Jarak Jauh (Opsional):** Jika pemilik toko ingin memantau dashboard dari luar, isi **PIN Dashboard Jarak Jauh** di modal Mode Online / Tunnel.

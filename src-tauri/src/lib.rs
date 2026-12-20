@@ -73,7 +73,7 @@ pub fn run() {
 
                     info!(
                         customer_url = %format!("{}/", local_url),
-                        dashboard_url = %format!("{}/dashboard", local_url),
+                        dashboard_url = %format!("http://127.0.0.1:{}/dashboard", actual_port),
                         "ExaDrop embedded LAN server ready"
                     );
 

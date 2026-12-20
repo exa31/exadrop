@@ -61,7 +61,8 @@ Buka halaman **[GitHub Releases](https://github.com/exa31/exadrop/releases)**:
 ### Dashboard Kasir (`/dashboard`, `/kasir`, `/admin`)
 - **Realtime SSE** (`/api/v1/realtime/sse`) — antrian baru langsung muncul tanpa refresh.
 - **Notifikasi Suara (*ding-dong!*)** berbasis Web Audio API (tanpa file audio eksternal) + tombol toggle & **Tes Suara** + toast notifikasi visual.
-- **Mode Online / Tunnel (Opsional)** — aktifkan **Cloudflare Quick Tunnel** (gratis tanpa akun), **Named Tunnel** (domain sendiri), atau **Custom URL** (ngrok/Tailscale) lengkap dengan **QR Code SVG offline**, bebas upload tanpa kode akses, isolasi keamanan otomatis (Dashboard Kasir & Explorer tetap terkunci lokal), rate limiting, dan PIN Dashboard Jarak Jauh opsional.
+- **Mode Online / Tunnel (Opsional)** — aktifkan **Cloudflare Quick Tunnel** (gratis tanpa akun), **Named Tunnel** (domain sendiri), atau **Custom URL** (ngrok/Tailscale) lengkap dengan **QR Code SVG offline**, bebas upload tanpa kode akses, rate limiting, dan PIN Dashboard Jarak Jauh opsional.
+- **Isolasi Total Dashboard Kasir** — Dashboard Kasir (`/dashboard`), daftar antrian, Setup MikroTik, dan pengaturan tunnel **terkunci ketat hanya di PC kasir (`127.0.0.1`)**. Pelanggan dari Wi-Fi maupun tunnel hanya bisa membuka halaman upload (`/`), kecuali pemilik toko sengaja mengaktifkan PIN jarak jauh.
 - Filter status (`Semua`, `Menunggu`, `Diproses`, `Selesai`) & pencarian cepat (`<search>`).
 - Aksi per file: **Preview** (lightbox gambar/PDF + tombol cetak), **Download**, dan **Explorer** (Finder / Windows Explorer / `xdg-open`).
 - Aksi per antrian: **Buka Folder**, **Proses**, **Tandai Selesai**, **Buka Lagi**, **Hapus**.

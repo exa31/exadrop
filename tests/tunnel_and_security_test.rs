@@ -392,3 +392,213 @@ async fn test_upload_rate_limiter_enforces_quota() {
     // Different IP stays allowed
     assert!(limiter.check_and_record("ip2").await.is_ok());
 }
+
+#[tokio::test]
+async fn test_wifi_lan_client_is_strictly_isolated_from_cashier_dashboard_and_apis() {
+    use axum::extract::ConnectInfo;
+
+    let tmp = TempDir::new().unwrap();
+    let cfg = make_test_config(&tmp);
+    let pool = create_sqlite_pool(&cfg.database_url).await.unwrap();
+    run_migrations(&pool).await.unwrap();
+
+    let hub = Arc::new(RealtimeHub::default());
+    let storage = Arc::new(StorageManager::new(&cfg.storage_dir).unwrap());
+    let print_svc = Arc::new(PrintQueueService::with_default_repo(
+        pool.clone(),
+        storage,
+        hub.clone(),
+        cfg.clone(),
+    ));
+    let tunnel_svc = Arc::new(TunnelService::with_default_repo(
+        pool.clone(),
+        hub.clone(),
+        tmp.path().join("bin"),
+        8080,
+        "http://192.168.2.13:8080".to_string(),
+    ));
+    let limiter = UploadRateLimiter::new(10, Duration::from_secs(60));
+    let app = build_app_full(cfg, pool, hub, print_svc, Some(tunnel_svc), limiter);
+
+    let wifi_peer: SocketAddr = "192.168.201.250:54321".parse().unwrap();
+    let router_peer: SocketAddr = "192.168.2.2:54321".parse().unwrap();
+    let loopback_peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+
+    let make_req = |method: &str, uri: &str, peer: SocketAddr| {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+        req
+    };
+
+    // 1. Customer upload page works from Wi-Fi and contains NO dashboard link
+    let home = app
+        .clone()
+        .oneshot(make_req("GET", "/", wifi_peer))
+        .await
+        .unwrap();
+    assert_eq!(home.status(), StatusCode::OK);
+    let home_html = String::from_utf8(
+        to_bytes(home.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        !home_html.contains("href=\"/dashboard\""),
+        "customer page must not expose /dashboard link"
+    );
+
+    // 2. Public config and upload succeed from Wi-Fi
+    let cfg_resp = app
+        .clone()
+        .oneshot(make_req("GET", "/api/v1/print-queue/config", wifi_peer))
+        .await
+        .unwrap();
+    assert_eq!(cfg_resp.status(), StatusCode::OK);
+
+    let boundary = "----WifiIsoBoundary";
+    let mut upload_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/print-queue/uploads")
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={}", boundary),
+        )
+        .body(Body::from(multipart_body(
+            boundary,
+            "Pelanggan",
+            "nota.txt",
+            b"print me",
+        )))
+        .unwrap();
+    upload_req.extensions_mut().insert(ConnectInfo(wifi_peer));
+    let up_resp = app.clone().oneshot(upload_req).await.unwrap();
+    assert_eq!(up_resp.status(), StatusCode::CREATED);
+    let created: Value =
+        serde_json::from_slice(&to_bytes(up_resp.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let job_id = created["data"]["id"].as_str().unwrap().to_string();
+
+    // 3. ALL cashier/admin/mikrotik/tunnel/realtime routes return 403 for Wi-Fi AND LAN peers!
+    for peer in [wifi_peer, router_peer] {
+        for (method, uri) in [
+            ("GET", "/dashboard"),
+            ("GET", "/kasir"),
+            ("GET", "/admin"),
+            ("GET", "/poster-qr"),
+            ("GET", "/api/v1/print-queue/jobs"),
+            ("GET", "/api/v1/print-queue/mikrotik-guide"),
+            ("POST", "/api/v1/print-queue/cleanup/completed"),
+            ("GET", "/api/v1/realtime/sse"),
+            ("GET", "/api/v1/tunnel/status"),
+            ("GET", "/api/v1/mikrotik/discover"),
+        ] {
+            let r = app
+                .clone()
+                .oneshot(make_req(method, uri, peer))
+                .await
+                .unwrap();
+            assert_eq!(
+                r.status(),
+                StatusCode::FORBIDDEN,
+                "{} {} MUST be blocked from peer {}",
+                method,
+                uri,
+                peer
+            );
+        }
+    }
+
+    // 4. Direct loopback (cashier PC itself) works normally
+    for uri in ["/dashboard", "/api/v1/print-queue/jobs"] {
+        let r = app
+            .clone()
+            .oneshot(make_req("GET", uri, loopback_peer))
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            StatusCode::OK,
+            "{} must work on loopback cashier PC",
+            uri
+        );
+    }
+
+    // 5. Configure PIN from loopback: Wi-Fi gets 401 -> unlock -> /dashboard & /jobs allowed,
+    //    but /mikrotik/discover and /open-folder STILL strictly 403!
+    let mut set_pin_req = Request::builder()
+        .method("PUT")
+        .uri("/api/v1/tunnel/settings")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"tunnel_mode":"off","remote_dashboard_pin":"4321"}"#,
+        ))
+        .unwrap();
+    set_pin_req
+        .extensions_mut()
+        .insert(ConnectInfo(loopback_peer));
+    assert_eq!(
+        app.clone().oneshot(set_pin_req).await.unwrap().status(),
+        StatusCode::OK
+    );
+
+    let dash_unauth = app
+        .clone()
+        .oneshot(make_req("GET", "/dashboard", wifi_peer))
+        .await
+        .unwrap();
+    assert_eq!(dash_unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let mut unlock_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/tunnel/unlock")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"pin":"4321"}"#))
+        .unwrap();
+    unlock_req.extensions_mut().insert(ConnectInfo(wifi_peer));
+    let unlock = app.clone().oneshot(unlock_req).await.unwrap();
+    assert_eq!(unlock.status(), StatusCode::OK);
+    let cookie_pair = unlock
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+
+    for uri in ["/dashboard", "/api/v1/print-queue/jobs"] {
+        let mut r = make_req("GET", uri, wifi_peer);
+        r.headers_mut()
+            .insert(header::COOKIE, cookie_pair.parse().unwrap());
+        assert_eq!(
+            app.clone().oneshot(r).await.unwrap().status(),
+            StatusCode::OK
+        );
+    }
+
+    for (method, uri) in [
+        ("GET", "/api/v1/mikrotik/discover"),
+        (
+            "POST",
+            &format!("/api/v1/print-queue/jobs/{}/open-folder", job_id) as &str,
+        ),
+    ] {
+        let mut r = make_req(method, uri, wifi_peer);
+        r.headers_mut()
+            .insert(header::COOKIE, cookie_pair.parse().unwrap());
+        assert_eq!(
+            app.clone().oneshot(r).await.unwrap().status(),
+            StatusCode::FORBIDDEN,
+            "{} {} must stay forbidden on Wi-Fi even with PIN cookie",
+            method,
+            uri
+        );
+    }
+}

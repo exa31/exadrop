@@ -379,72 +379,9 @@ impl MikrotikService {
         client.login(&req.username, &req.password).await?;
 
         let mut steps = Vec::new();
+        let setup_mode = req.setup_mode.trim().to_ascii_lowercase();
 
-        // 1. Walled Garden IP (idempotent, never touches unrelated rules like QRIS)
-        if req.add_walled_garden {
-            let existing = client
-                .command(&["/ip/hotspot/walled-garden/ip/print".into()])
-                .await
-                .unwrap_or_default();
-            let matched = existing
-                .iter()
-                .find(|r| r.get("comment").map(String::as_str) == Some(EXADROP_WG_COMMENT));
-
-            let res = if let Some(rule) = matched {
-                let id = rule.get(".id").cloned().unwrap_or_default();
-                client
-                    .command(&[
-                        "/ip/hotspot/walled-garden/ip/set".into(),
-                        format!("=.id={}", id),
-                        format!("=dst-address={}", server_ip),
-                        "=protocol=tcp".into(),
-                        format!("=dst-port={}", server_port),
-                        "=action=accept".into(),
-                        "=disabled=no".into(),
-                        format!("=comment={}", EXADROP_WG_COMMENT),
-                    ])
-                    .await
-                    .map(|_| {
-                        (
-                            "updated",
-                            format!("Diperbarui -> {}:{}", server_ip, server_port),
-                        )
-                    })
-            } else {
-                client
-                    .command(&[
-                        "/ip/hotspot/walled-garden/ip/add".into(),
-                        "=action=accept".into(),
-                        "=disabled=no".into(),
-                        "=protocol=tcp".into(),
-                        format!("=dst-address={}", server_ip),
-                        format!("=dst-port={}", server_port),
-                        format!("=comment={}", EXADROP_WG_COMMENT),
-                    ])
-                    .await
-                    .map(|_| {
-                        (
-                            "applied",
-                            format!("Ditambahkan -> {}:{}", server_ip, server_port),
-                        )
-                    })
-            };
-
-            match res {
-                Ok((status, detail)) => steps.push(ApplyStepResult {
-                    step: "Walled Garden IP".to_string(),
-                    status: status.to_string(),
-                    detail,
-                }),
-                Err(e) => steps.push(ApplyStepResult {
-                    step: "Walled Garden IP".to_string(),
-                    status: "failed".to_string(),
-                    detail: e.to_string(),
-                }),
-            }
-        }
-
-        // 2. Static DNS Alias
+        // 1. Static DNS Alias
         if req.add_dns_static {
             let dns_name = req
                 .dns_name
@@ -553,8 +490,7 @@ impl MikrotikService {
             }
         }
 
-        // 4. Either Opsi 2 (Dedicated Virtual Wi-Fi Print AP) or Opsi 1 (existing Hotspot login.html)
-        let setup_mode = req.setup_mode.trim().to_ascii_lowercase();
+        // 3. Either Opsi 2 (Dedicated Virtual Wi-Fi Print AP) or Opsi 1 (existing Hotspot login.html)
         if setup_mode == "virtual_ap" {
             self.apply_virtual_ap(
                 &mut client,
@@ -566,7 +502,88 @@ impl MikrotikService {
                 &mut steps,
             )
             .await?;
-        } else {
+        }
+
+        // 4. Walled Garden IP (idempotent, never touches unrelated rules like QRIS).
+        // When in `virtual_ap` mode, scope strictly to `server=hotspot-exadrop` so clients on the
+        // main hotspot interface (`wlan1`) cannot bypass voucher/auth rules to reach ExaDrop.
+        if req.add_walled_garden {
+            let existing = client
+                .command(&["/ip/hotspot/walled-garden/ip/print".into()])
+                .await
+                .unwrap_or_default();
+            let matched = existing
+                .iter()
+                .find(|r| r.get("comment").map(String::as_str) == Some(EXADROP_WG_COMMENT));
+            let scope_server = if setup_mode == "virtual_ap" {
+                Some(EXADROP_VAP_HS_SERVER)
+            } else {
+                None
+            };
+
+            let res = if let Some(rule) = matched {
+                let id = rule.get(".id").cloned().unwrap_or_default();
+                let mut cmd = vec![
+                    "/ip/hotspot/walled-garden/ip/set".into(),
+                    format!("=.id={}", id),
+                    format!("=dst-address={}", server_ip),
+                    "=protocol=tcp".into(),
+                    format!("=dst-port={}", server_port),
+                    "=action=accept".into(),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_WG_COMMENT),
+                ];
+                if let Some(srv) = scope_server {
+                    cmd.push(format!("=server={}", srv));
+                }
+                client.command(&cmd).await.map(|_| {
+                    let suffix = scope_server
+                        .map(|s| format!(" (khusus {})", s))
+                        .unwrap_or_default();
+                    (
+                        "updated",
+                        format!("Diperbarui -> {}:{}{}", server_ip, server_port, suffix),
+                    )
+                })
+            } else {
+                let mut cmd = vec![
+                    "/ip/hotspot/walled-garden/ip/add".into(),
+                    "=action=accept".into(),
+                    "=disabled=no".into(),
+                    "=protocol=tcp".into(),
+                    format!("=dst-address={}", server_ip),
+                    format!("=dst-port={}", server_port),
+                    format!("=comment={}", EXADROP_WG_COMMENT),
+                ];
+                if let Some(srv) = scope_server {
+                    cmd.push(format!("=server={}", srv));
+                }
+                client.command(&cmd).await.map(|_| {
+                    let suffix = scope_server
+                        .map(|s| format!(" (khusus {})", s))
+                        .unwrap_or_default();
+                    (
+                        "applied",
+                        format!("Ditambahkan -> {}:{}{}", server_ip, server_port, suffix),
+                    )
+                })
+            };
+
+            match res {
+                Ok((status, detail)) => steps.push(ApplyStepResult {
+                    step: "Walled Garden IP".to_string(),
+                    status: status.to_string(),
+                    detail,
+                }),
+                Err(e) => steps.push(ApplyStepResult {
+                    step: "Walled Garden IP".to_string(),
+                    status: "failed".to_string(),
+                    detail: e.to_string(),
+                }),
+            }
+        }
+
+        if setup_mode != "virtual_ap" {
             let mode = req.login_html_mode.trim().to_ascii_lowercase();
             if mode == "inject_button" || mode == "full_redirect" {
                 let html_dir = req
@@ -1214,17 +1231,28 @@ impl MikrotikService {
                     format!("=comment={}", EXADROP_VAP_COMMENT),
                 ])
                 .await;
+            let mgmt_drop_res = client
+                .command(&[
+                    "/ip/firewall/filter/add".into(),
+                    "=chain=input".into(),
+                    format!("=in-interface={}", EXADROP_VAP_IFACE),
+                    "=protocol=tcp".into(),
+                    "=dst-port=21,22,23,2006,3108,8291,8728,8729".into(),
+                    "=action=drop".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await;
 
-            match (allow_res, drop_res) {
-                (Ok(_), Ok(_)) => steps.push(ApplyStepResult {
+            match (allow_res, drop_res, mgmt_drop_res) {
+                (Ok(_), Ok(_), Ok(_)) => steps.push(ApplyStepResult {
                     step: "Firewall Isolasi Print".to_string(),
                     status: "applied".to_string(),
                     detail: format!(
-                        "Hanya izinkan {}:{} dari {}, trafik internet & LAN lain diblokir",
+                        "Hanya izinkan {}:{} dari {}, internet/LAN lain & port manajemen router diblokir",
                         server_ip, server_port, EXADROP_VAP_IFACE
                     ),
                 }),
-                (Err(e), _) | (_, Err(e)) => steps.push(ApplyStepResult {
+                (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => steps.push(ApplyStepResult {
                     step: "Firewall Isolasi Print".to_string(),
                     status: "failed".to_string(),
                     detail: e.to_string(),

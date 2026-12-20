@@ -9,7 +9,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use crate::{
     modules::tunnel::service::TunnelService,
-    pkg::security::{extract_cookie, is_public_tunnel_request, secure_eq, CASHIER_COOKIE_NAME},
+    pkg::security::{extract_cookie, is_direct_loopback_request, secure_eq, CASHIER_COOKIE_NAME},
 };
 
 const INDEX_HTML: &str = include_str!("../../../static/index.html");
@@ -36,7 +36,7 @@ const BLOCKED_DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
     <img src="/assets/logo.svg" alt="ExaDrop" width="56" height="56" style="border-radius:12px;margin-bottom:0.75rem;">
     <h1 style="margin:0 0 0.5rem;font-size:1.35rem;">Dashboard Khusus Kasir</h1>
     <p style="margin:0 0 1.25rem;color:#475569;font-size:0.95rem;">
-      Untuk menjaga privasi file pelanggan, Dashboard Kasir hanya dapat diakses langsung dari jaringan lokal toko.
+      Untuk menjaga privasi file pelanggan, Dashboard Kasir hanya dapat diakses langsung dari PC kasir.
     </p>
     <a href="/" class="btn btn-primary" style="width:100%;">Ke Halaman Upload File</a>
   </main>
@@ -128,7 +128,7 @@ async fn poster_qr_page(
     connect_info: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
 ) -> Response {
     let peer = connect_info.map(|c| c.0 .0);
-    if !is_public_tunnel_request(&headers, peer) {
+    if is_direct_loopback_request(&headers, peer) {
         return Html(POSTER_QR_HTML).into_response();
     }
     if let Some(tunnel_svc) = tunnel {
@@ -150,7 +150,7 @@ async fn dashboard_page(
     connect_info: Option<axum::Extension<ConnectInfo<SocketAddr>>>,
 ) -> Response {
     let peer = connect_info.map(|c| c.0 .0);
-    if !is_public_tunnel_request(&headers, peer) {
+    if is_direct_loopback_request(&headers, peer) {
         return Html(DASHBOARD_HTML).into_response();
     }
 

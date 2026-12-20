@@ -677,12 +677,24 @@ async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
             .iter()
             .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER)));
         let fw = &st["/ip/firewall/filter"];
-        assert_eq!(fw.len(), 2);
+        assert_eq!(fw.len(), 3);
+        assert_eq!(fw[0].get("chain").map(String::as_str), Some("forward"));
         assert_eq!(fw[0].get("action").map(String::as_str), Some("accept"));
+        assert_eq!(fw[1].get("chain").map(String::as_str), Some("forward"));
         assert_eq!(fw[1].get("action").map(String::as_str), Some("drop"));
+        assert_eq!(fw[2].get("chain").map(String::as_str), Some("input"));
+        assert_eq!(fw[2].get("action").map(String::as_str), Some("drop"));
         assert!(fw
             .iter()
             .all(|r| r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)));
+        let wg = st["/ip/hotspot/walled-garden/ip"]
+            .iter()
+            .find(|r| r.get("dst-address").map(String::as_str) == Some("192.168.1.33"))
+            .expect("expected ExaDrop walled garden rule");
+        assert_eq!(
+            wg.get("server").map(String::as_str),
+            Some(EXADROP_VAP_HS_SERVER)
+        );
     }
 
     // Now test 1-click rollback removal

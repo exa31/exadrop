@@ -11,7 +11,8 @@ ExaDrop berjalan 100% di jaringan lokal (LAN) tanpa internet. Supaya pelanggan y
 >    - **Walled Garden IP** (aman — tidak menghapus/mengubah rule QRIS atau layanan lain).
 >    - **DNS Static** (misal `print.lokal`).
 >    - **DHCP Static Lease** (agar IP PC kasir tidak berubah).
->    - **`hotspot/login.html` via FTP** — default mode **Tambahkan tombol "Upload File Print"** (tidak merusak halaman voucher/QRIS yang sudah ada) + otomatis membuat backup `login.html.exadrop.bak` yang bisa di-restore kapan saja dengan 1 klik!
+>    - **Opsi 2 (Rekomendasi — Virtual Wi-Fi Print Terpisah `wlan-exadrop`)**: membuat SSID khusus print (misal `PRINT-EXADROP`, subnet terpisah `192.168.201.0/24`, tanpa internet & terisolasi dari perangkat LAN lain) lengkap dengan folder portal terpisah `hotspot-exadrop/` (`login.html` & `rlogin.html`), sehingga **Wi-Fi voucher/trial/QRIS yang sudah ada 100% tidak tersentuh**! Tersedia pula tombol **Hapus Virtual Wi-Fi Print** untuk rollback 1-klik.
+>    - **Opsi 1 (Hotspot Eksisting)**: menambahkan tombol **"Upload File Print"** ke `hotspot/login.html` via FTP (dengan backup otomatis `login.html.exadrop.bak` & tombol Restore).
 > 5. Klik **Terapkan ke MikroTik Sekarang**.
 >
 > Gunakan langkah manual di bawah hanya jika port API `8728` / FTP `21` dinonaktifkan di router.

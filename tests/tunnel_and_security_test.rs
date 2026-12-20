@@ -54,13 +54,7 @@ fn make_test_config(tmp: &TempDir) -> AppConfig {
     }
 }
 
-fn multipart_body(
-    boundary: &str,
-    customer_name: &str,
-    access_code: Option<&str>,
-    filename: &str,
-    bytes: &[u8],
-) -> Vec<u8> {
+fn multipart_body(boundary: &str, customer_name: &str, filename: &str, bytes: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend_from_slice(
         format!(
@@ -70,16 +64,6 @@ fn multipart_body(
         )
         .as_bytes(),
     );
-    if let Some(code) = access_code {
-        body.extend_from_slice(
-            format!(
-                "--{b}\r\nContent-Disposition: form-data; name=\"access_code\"\r\n\r\n{code}\r\n",
-                b = boundary,
-                code = code
-            )
-            .as_bytes(),
-        );
-    }
     body.extend_from_slice(
         format!(
             "--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{fname}\"\r\nContent-Type: text/plain\r\n\r\n",
@@ -169,7 +153,7 @@ async fn test_app_settings_reversible_migration() {
 }
 
 #[tokio::test]
-async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
+async fn test_tunnel_settings_masking_qr_security_guard_pin_and_open_upload() {
     let tmp = TempDir::new().unwrap();
     let cfg = make_test_config(&tmp);
     let pool = create_sqlite_pool(&cfg.database_url).await.unwrap();
@@ -193,7 +177,7 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
     let limiter = UploadRateLimiter::new(5, Duration::from_secs(60));
     let app = build_app_full(cfg, pool, hub, print_svc, Some(tunnel_svc), limiter);
 
-    // 1. Save tunnel settings locally with secret token, access code & remote PIN
+    // 1. Save tunnel settings locally with secret token & remote PIN (no access code needed)
     let secret_token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.SUPER_SECRET_TOKEN";
     let resp = app
         .clone()
@@ -208,7 +192,6 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
                         "tunnel_token": secret_token,
                         "tunnel_custom_url": "https://print.tokoku.com",
                         "tunnel_auto_start": true,
-                        "upload_access_code": "KOPI123",
                         "remote_dashboard_pin": "2468"
                     })
                     .to_string(),
@@ -236,7 +219,6 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
     let json: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(json["data"]["settings"]["has_tunnel_token"], true);
     assert_eq!(json["data"]["settings"]["has_remote_dashboard_pin"], true);
-    assert_eq!(json["data"]["settings"]["upload_access_code_enabled"], true);
 
     // 2. Offline SVG QR code endpoint works locally
     let qr_resp = app
@@ -319,32 +301,9 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
         assert_eq!(j["code"], "LOCAL_ACCESS_ONLY");
     }
 
-    // 4. Upload with wrong/missing access_code -> 403 INVALID_UPLOAD_CODE
+    // 4. Open public upload succeeds immediately without any access code -> 201 Created
     let boundary = "----TunnelSecBoundary";
-    let bad_upload = multipart_body(boundary, "Budi", Some("SALAH"), "doc.txt", b"data");
-    let r = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/print-queue/uploads")
-                .header("cf-connecting-ip", "203.0.113.10")
-                .header(
-                    header::CONTENT_TYPE,
-                    format!("multipart/form-data; boundary={}", boundary),
-                )
-                .body(Body::from(bad_upload))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(r.status(), StatusCode::FORBIDDEN);
-    let j: Value =
-        serde_json::from_slice(&to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap();
-    assert_eq!(j["code"], "INVALID_UPLOAD_CODE");
-
-    // 5. Upload with correct access_code -> 201 Created
-    let ok_upload = multipart_body(boundary, "Budi", Some("KOPI123"), "doc.txt", b"hello");
+    let ok_upload = multipart_body(boundary, "Budi", "doc.txt", b"hello");
     let r = app
         .clone()
         .oneshot(
@@ -366,7 +325,7 @@ async fn test_tunnel_settings_masking_qr_security_guard_pin_and_access_code() {
         serde_json::from_slice(&to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap();
     let job_id = created["data"]["id"].as_str().unwrap().to_string();
 
-    // 6. Remote PIN unlock -> cookie allows /dashboard and /jobs, but open-folder STILL blocked!
+    // 5. Remote PIN unlock -> cookie allows /dashboard and /jobs, but open-folder STILL blocked!
     let unlock = app
         .clone()
         .oneshot(

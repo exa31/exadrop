@@ -24,7 +24,6 @@ const KEY_TUNNEL_MODE: &str = "tunnel_mode";
 const KEY_TUNNEL_TOKEN: &str = "tunnel_token";
 const KEY_TUNNEL_CUSTOM_URL: &str = "tunnel_custom_url";
 const KEY_TUNNEL_AUTO_START: &str = "tunnel_auto_start";
-const KEY_UPLOAD_ACCESS_CODE: &str = "upload_access_code";
 const KEY_REMOTE_PIN_HASH: &str = "remote_dashboard_pin_hash";
 
 pub struct TunnelService {
@@ -134,16 +133,6 @@ impl TunnelService {
 
         if let Some(auto_start) = req.tunnel_auto_start {
             pairs.push((KEY_TUNNEL_AUTO_START.to_string(), auto_start.to_string()));
-        }
-
-        if let Some(code) = req.upload_access_code {
-            let clean: String = code
-                .trim()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(32)
-                .collect();
-            pairs.push((KEY_UPLOAD_ACCESS_CODE.to_string(), clean));
         }
 
         if req.clear_remote_dashboard_pin.unwrap_or(false) {
@@ -282,32 +271,6 @@ impl TunnelService {
         self.process.active_public_url().await
     }
 
-    pub async fn requires_upload_access_code(&self) -> bool {
-        self.repo
-            .get_all()
-            .await
-            .ok()
-            .and_then(|m| m.get(KEY_UPLOAD_ACCESS_CODE).cloned())
-            .is_some_and(|s| !s.trim().is_empty())
-    }
-
-    pub async fn verify_upload_access_code(&self, provided: Option<&str>) -> bool {
-        let expected = self
-            .repo
-            .get_all()
-            .await
-            .ok()
-            .and_then(|m| m.get(KEY_UPLOAD_ACCESS_CODE).cloned())
-            .unwrap_or_default();
-        let expected_trimmed = expected.trim();
-        if expected_trimmed.is_empty() {
-            return true;
-        }
-        provided
-            .map(str::trim)
-            .is_some_and(|val| secure_eq(val, expected_trimmed))
-    }
-
     pub async fn remote_pin_hash(&self) -> Option<String> {
         self.repo
             .get_all()
@@ -367,7 +330,6 @@ fn build_settings_view(map: &HashMap<String, String>) -> TunnelSettingsView {
     let tunnel_auto_start = map
         .get(KEY_TUNNEL_AUTO_START)
         .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let upload_access_code = map.get(KEY_UPLOAD_ACCESS_CODE).cloned().unwrap_or_default();
     let has_remote_dashboard_pin = map
         .get(KEY_REMOTE_PIN_HASH)
         .is_some_and(|s| !s.trim().is_empty());
@@ -377,8 +339,6 @@ fn build_settings_view(map: &HashMap<String, String>) -> TunnelSettingsView {
         has_tunnel_token,
         tunnel_custom_url,
         tunnel_auto_start,
-        upload_access_code_enabled: !upload_access_code.trim().is_empty(),
-        upload_access_code,
         has_remote_dashboard_pin,
     }
 }

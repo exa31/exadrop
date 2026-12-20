@@ -25,8 +25,6 @@ pub struct TunnelSettingsView {
     pub has_tunnel_token: bool,
     pub tunnel_custom_url: String,
     pub tunnel_auto_start: bool,
-    pub upload_access_code_enabled: bool,
-    pub upload_access_code: String,
     pub has_remote_dashboard_pin: bool,
 }
 
@@ -38,7 +36,6 @@ pub struct UpdateTunnelSettingsRequest {
     pub clear_tunnel_token: Option<bool>,
     pub tunnel_custom_url: Option<String>,
     pub tunnel_auto_start: Option<bool>,
-    pub upload_access_code: Option<String>,
     pub remote_dashboard_pin: Option<String>,
     pub clear_remote_dashboard_pin: Option<bool>,
 }

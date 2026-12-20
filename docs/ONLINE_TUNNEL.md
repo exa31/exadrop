@@ -11,7 +11,8 @@ Saat ExaDrop diakses dari internet melalui tunnel (terdeteksi dari header `CF-Co
 - **Diizinkan untuk publik:** Halaman upload pelanggan (`/`), aset statis (`/assets/*`), config publik (`/api/v1/print-queue/config`), dan endpoint upload (`POST /api/v1/print-queue/uploads`).
 - **Diblokir otomatis (`403 LOCAL_ACCESS_ONLY`):** Dashboard Kasir (`/dashboard`), daftar antrian (`/jobs`), preview/download file (`/files`), pembersihan (`/cleanup`), pengaturan tunnel (`/tunnel`), dan stream realtime (`/realtime/sse`).
 - **Selalu terkunci lokal (`127.0.0.1`):** Aksi sistem operasi (**Buka Folder** & **Tampilkan di Explorer/Finder**) tidak pernah dapat dipicu dari internet.
-- **Anti-Spam:** Rate limiter otomatis (`20 upload / 10 menit` per IP) + opsi **Kode Akses Upload** jika link disebar luas.
+- **Bebas Upload tanpa Kode:** Pelanggan cukup membuka link/QR lalu langsung kirim file tanpa perlu memasukkan kode akses.
+- **Anti-Spam:** Rate limiter otomatis (`20 upload / 10 menit` per IP) tetap aktif untuk mencegah spam.
 - **PIN Dashboard Jarak Jauh (Opsional):** Jika pemilik toko ingin memantau dashboard dari luar, isi **PIN Dashboard Jarak Jauh** di modal Mode Online / Tunnel.
 
 ---

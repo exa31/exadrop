@@ -1,5 +1,5 @@
 use crate::{
-    constants::codes::CODE_MIKROTIK_BACKUP_NOT_FOUND,
+    constants::codes::{CODE_BAD_REQUEST, CODE_MIKROTIK_BACKUP_NOT_FOUND},
     modules::{
         mikrotik::{
             client::RouterOsClient,
@@ -7,7 +7,8 @@ use crate::{
             dto::{
                 ApplyStepResult, DhcpLeaseInfo, DiscoveredRouter, HotspotInfo,
                 MikrotikApplyRequest, MikrotikApplyResponse, MikrotikConnectRequest,
-                MikrotikInspectResponse, MikrotikRestoreRequest,
+                MikrotikInspectResponse, MikrotikRemoveVirtualApRequest,
+                MikrotikRemoveVirtualApResponse, MikrotikRestoreRequest, WirelessInterfaceInfo,
             },
             ftp::FtpClient,
         },
@@ -20,6 +21,61 @@ pub const EXADROP_WG_COMMENT: &str = "ExaDrop Print Server";
 pub const EXADROP_DNS_COMMENT: &str = "ExaDrop Portal Alias";
 pub const EXADROP_HTML_START: &str = "<!-- EXADROP-BUTTON-START -->";
 pub const EXADROP_HTML_END: &str = "<!-- EXADROP-BUTTON-END -->";
+
+pub const EXADROP_VAP_COMMENT: &str = "ExaDrop Virtual Print";
+pub const EXADROP_VAP_IFACE: &str = "wlan-exadrop";
+pub const EXADROP_VAP_SEC_PROFILE: &str = "exadrop-open";
+pub const EXADROP_VAP_POOL: &str = "exadrop-pool";
+pub const EXADROP_VAP_DHCP: &str = "dhcp-exadrop";
+pub const EXADROP_VAP_HS_PROFILE: &str = "exadrop-hs-profile";
+pub const EXADROP_VAP_HS_SERVER: &str = "hotspot-exadrop";
+pub const EXADROP_VAP_HTML_DIR: &str = "hotspot-exadrop";
+
+/// Parses a `/24` IPv4 subnet prefix (e.g. `"192.168.201"`, `"192.168.201.0/24"`, `"10.50.99.1"`).
+pub fn parse_subnet_prefix(input: Option<&str>) -> Result<String, AppError> {
+    let raw = input.map(str::trim).unwrap_or("");
+    if raw.is_empty() {
+        return Ok("192.168.201".to_string());
+    }
+    let without_cidr = raw.split('/').next().unwrap_or(raw).trim();
+    let parts: Vec<&str> = without_cidr.split('.').collect();
+    if parts.len() != 3 && parts.len() != 4 {
+        return Err(AppError::bad_request(
+            format!(
+                "Invalid subnet prefix '{}'. Use format like 192.168.201 or 192.168.201.0/24",
+                raw
+            ),
+            CODE_BAD_REQUEST,
+        ));
+    }
+    let mut octets = Vec::with_capacity(parts.len());
+    for part in parts {
+        let octet = part.parse::<u8>().map_err(|_| {
+            AppError::bad_request(
+                format!(
+                    "Invalid subnet octet '{}' in '{}'. Each octet must be 0..=255",
+                    part, raw
+                ),
+                CODE_BAD_REQUEST,
+            )
+        })?;
+        octets.push(octet);
+    }
+    Ok(format!("{}.{}.{}", octets[0], octets[1], octets[2]))
+}
+
+/// Resolves the isolated Hotspot HTML directory name on MikroTik, preserving `flash/` if used.
+pub fn resolve_vap_html_dir(existing_hotspot_dir: Option<&str>) -> String {
+    let trimmed = existing_hotspot_dir
+        .map(str::trim)
+        .unwrap_or("")
+        .trim_matches('/');
+    if trimmed.starts_with("flash/") {
+        format!("flash/{}", EXADROP_VAP_HTML_DIR)
+    } else {
+        EXADROP_VAP_HTML_DIR.to_string()
+    }
+}
 
 /// Injects (or idempotently replaces) a prominent ExaDrop Upload button inside an existing
 /// MikroTik `hotspot/login.html` without breaking existing voucher/QRIS markup.
@@ -222,6 +278,41 @@ impl MikrotikService {
             })
             .collect();
 
+        let wireless_rows = client
+            .command(&["/interface/wireless/print".into()])
+            .await
+            .unwrap_or_default();
+        let mut has_virtual_ap = false;
+        let mut virtual_ap_ssid = None;
+        let wireless_interfaces: Vec<WirelessInterfaceInfo> = wireless_rows
+            .into_iter()
+            .map(|r| {
+                let name = r.get("name").cloned().unwrap_or_default();
+                let ssid = r.get("ssid").cloned().unwrap_or_default();
+                let mode = r.get("mode").cloned().unwrap_or_default();
+                let master_interface = r
+                    .get("master-interface")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let disabled = r.get("disabled").is_some_and(|v| v == "true");
+                if name == EXADROP_VAP_IFACE
+                    || r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)
+                {
+                    has_virtual_ap = true;
+                    if !ssid.is_empty() {
+                        virtual_ap_ssid = Some(ssid.clone());
+                    }
+                }
+                WirelessInterfaceInfo {
+                    name,
+                    ssid,
+                    mode,
+                    master_interface,
+                    disabled,
+                }
+            })
+            .collect();
+
         let wg_rules = client
             .command(&["/ip/hotspot/walled-garden/ip/print".into()])
             .await
@@ -243,6 +334,8 @@ impl MikrotikService {
         tracing::info!(
             host = %req.host,
             identity = %identity,
+            wireless_count = wireless_interfaces.len(),
+            has_virtual_ap,
             "Inspected MikroTik router via RouterOS API"
         );
 
@@ -258,6 +351,9 @@ impl MikrotikService {
             ip_addresses,
             hotspots,
             dhcp_leases,
+            wireless_interfaces,
+            has_virtual_ap,
+            virtual_ap_ssid,
             has_exadrop_walled_garden,
             has_exadrop_dns,
             suggested_server_ip,
@@ -457,93 +553,858 @@ impl MikrotikService {
             }
         }
 
-        // 4. Hotspot login.html update via FTP with automatic backup
-        let mode = req.login_html_mode.trim().to_ascii_lowercase();
-        if mode == "inject_button" || mode == "full_redirect" {
-            let html_dir = req
-                .hotspot_html_dir
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("hotspot")
-                .trim_matches('/');
-            let login_path = format!("{}/login.html", html_dir);
-            let backup_path = format!("{}/login.html.exadrop.bak", html_dir);
+        // 4. Either Opsi 2 (Dedicated Virtual Wi-Fi Print AP) or Opsi 1 (existing Hotspot login.html)
+        let setup_mode = req.setup_mode.trim().to_ascii_lowercase();
+        if setup_mode == "virtual_ap" {
+            self.apply_virtual_ap(
+                &mut client,
+                req,
+                ftp_port,
+                server_ip,
+                server_port,
+                &exadrop_url,
+                &mut steps,
+            )
+            .await?;
+        } else {
+            let mode = req.login_html_mode.trim().to_ascii_lowercase();
+            if mode == "inject_button" || mode == "full_redirect" {
+                let html_dir = req
+                    .hotspot_html_dir
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("hotspot")
+                    .trim_matches('/');
+                let login_path = format!("{}/login.html", html_dir);
+                let backup_path = format!("{}/login.html.exadrop.bak", html_dir);
 
-            match FtpClient::connect_and_login(&req.host, ftp_port, &req.username, &req.password)
+                match FtpClient::connect_and_login(
+                    &req.host,
+                    ftp_port,
+                    &req.username,
+                    &req.password,
+                )
                 .await
-            {
-                Ok(mut ftp) => {
-                    let step_res: Result<String, AppError> = async {
-                        let existing_bytes = ftp.download_file(&login_path).await?;
-                        let has_backup = ftp.download_file(&backup_path).await?.is_some();
+                {
+                    Ok(mut ftp) => {
+                        let step_res: Result<String, AppError> = async {
+                            let existing_bytes = ftp.download_file(&login_path).await?;
+                            let has_backup = ftp.download_file(&backup_path).await?.is_some();
 
-                        if !has_backup {
-                            if let Some(ref orig) = existing_bytes {
-                                ftp.upload_file(&backup_path, orig).await?;
+                            if !has_backup {
+                                if let Some(ref orig) = existing_bytes {
+                                    ftp.upload_file(&backup_path, orig).await?;
+                                }
                             }
+
+                            let new_html = if mode == "inject_button" {
+                                let orig_str = existing_bytes
+                                    .as_deref()
+                                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                                    .unwrap_or_default();
+                                inject_exadrop_button_html(&orig_str, &exadrop_url, &self.shop_name)
+                            } else {
+                                build_redirect_login_html(&exadrop_url, &self.shop_name)
+                            };
+
+                            ftp.upload_file(&login_path, new_html.as_bytes()).await?;
+                            let label = if mode == "inject_button" {
+                                format!(
+                                    "Tombol ExaDrop ditambahkan ke {} (backup: {})",
+                                    login_path, backup_path
+                                )
+                            } else {
+                                format!(
+                                    "Redirect penuh dipasang di {} (backup: {})",
+                                    login_path, backup_path
+                                )
+                            };
+                            Ok(label)
                         }
+                        .await;
 
-                        let new_html = if mode == "inject_button" {
-                            let orig_str = existing_bytes
-                                .as_deref()
-                                .map(|b| String::from_utf8_lossy(b).into_owned())
-                                .unwrap_or_default();
-                            inject_exadrop_button_html(&orig_str, &exadrop_url, &self.shop_name)
-                        } else {
-                            build_redirect_login_html(&exadrop_url, &self.shop_name)
-                        };
+                        ftp.quit().await;
 
-                        ftp.upload_file(&login_path, new_html.as_bytes()).await?;
-                        let label = if mode == "inject_button" {
-                            format!(
-                                "Tombol ExaDrop ditambahkan ke {} (backup: {})",
-                                login_path, backup_path
-                            )
-                        } else {
-                            format!(
-                                "Redirect penuh dipasang di {} (backup: {})",
-                                login_path, backup_path
-                            )
-                        };
-                        Ok(label)
+                        match step_res {
+                            Ok(detail) => steps.push(ApplyStepResult {
+                                step: "Hotspot login.html".to_string(),
+                                status: "applied".to_string(),
+                                detail,
+                            }),
+                            Err(e) => steps.push(ApplyStepResult {
+                                step: "Hotspot login.html".to_string(),
+                                status: "failed".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        }
                     }
-                    .await;
-
-                    ftp.quit().await;
-
-                    match step_res {
-                        Ok(detail) => steps.push(ApplyStepResult {
-                            step: "Hotspot login.html".to_string(),
-                            status: "applied".to_string(),
-                            detail,
-                        }),
-                        Err(e) => steps.push(ApplyStepResult {
-                            step: "Hotspot login.html".to_string(),
-                            status: "failed".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                    Err(e) => steps.push(ApplyStepResult {
+                        step: "Hotspot login.html".to_string(),
+                        status: "failed".to_string(),
+                        detail: format!(
+                            "Gagal konek FTP port {} (pastikan service ftp aktif): {}",
+                            ftp_port, e
+                        ),
+                    }),
                 }
-                Err(e) => steps.push(ApplyStepResult {
-                    step: "Hotspot login.html".to_string(),
-                    status: "failed".to_string(),
-                    detail: format!(
-                        "Gagal konek FTP port {} (pastikan service ftp aktif): {}",
-                        ftp_port, e
-                    ),
-                }),
             }
         }
 
         tracing::info!(
             host = %req.host,
             server_ip = %server_ip,
+            setup_mode = %setup_mode,
             steps = steps.len(),
             "Applied ExaDrop setup to MikroTik router"
         );
 
         Ok(MikrotikApplyResponse { steps, exadrop_url })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn apply_virtual_ap(
+        &self,
+        client: &mut RouterOsClient,
+        req: &MikrotikApplyRequest,
+        ftp_port: u16,
+        server_ip: &str,
+        server_port: u16,
+        exadrop_url: &str,
+        steps: &mut Vec<ApplyStepResult>,
+    ) -> Result<(), AppError> {
+        let subnet = parse_subnet_prefix(req.virtual_ap_subnet.as_deref())?;
+        let ssid: String = req
+            .virtual_ap_ssid
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("PRINT-EXADROP")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(32)
+            .collect();
+        let ssid = if ssid.is_empty() {
+            "PRINT-EXADROP".to_string()
+        } else {
+            ssid
+        };
+        let dns_name = req
+            .dns_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("print.lokal");
+        let vap_html_dir = resolve_vap_html_dir(req.hotspot_html_dir.as_deref());
+
+        let wireless_rows = client
+            .command(&["/interface/wireless/print".into()])
+            .await
+            .unwrap_or_default();
+
+        let requested_master = req
+            .virtual_ap_master_iface
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let master_iface = match requested_master {
+            Some(m) => m.to_string(),
+            None => match wireless_rows.iter().find(|r| {
+                let name = r.get("name").map(String::as_str).unwrap_or("");
+                let has_master = r
+                    .get("master-interface")
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false);
+                !name.is_empty() && name != EXADROP_VAP_IFACE && !has_master
+            }) {
+                Some(row) => row.get("name").cloned().unwrap_or_default(),
+                None => {
+                    steps.push(ApplyStepResult {
+                        step: "Virtual Wi-Fi AP".to_string(),
+                        status: "failed".to_string(),
+                        detail: "Router tidak memiliki interface Wi-Fi master (/interface/wireless). Gunakan Opsi 1 atau periksa paket wireless.".to_string(),
+                    });
+                    return Ok(());
+                }
+            },
+        };
+
+        // 4.1 Security Profile (open Wi-Fi; RouterOS 6 rejects =comment= on security-profiles)
+        let sec_rows = client
+            .command(&["/interface/wireless/security-profiles/print".into()])
+            .await
+            .unwrap_or_default();
+        if sec_rows
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_SEC_PROFILE))
+        {
+            steps.push(ApplyStepResult {
+                step: "Security Profile Wi-Fi".to_string(),
+                status: "skipped".to_string(),
+                detail: format!("Profile '{}' sudah ada (open)", EXADROP_VAP_SEC_PROFILE),
+            });
+        } else {
+            match client
+                .command(&[
+                    "/interface/wireless/security-profiles/add".into(),
+                    format!("=name={}", EXADROP_VAP_SEC_PROFILE),
+                    "=mode=none".into(),
+                ])
+                .await
+            {
+                Ok(_) => steps.push(ApplyStepResult {
+                    step: "Security Profile Wi-Fi".to_string(),
+                    status: "applied".to_string(),
+                    detail: format!("Dibuat '{}' (mode=none)", EXADROP_VAP_SEC_PROFILE),
+                }),
+                Err(e) => {
+                    steps.push(ApplyStepResult {
+                        step: "Security Profile Wi-Fi".to_string(),
+                        status: "failed".to_string(),
+                        detail: e.to_string(),
+                    });
+                    return Ok(());
+                }
+            }
+        }
+
+        // 4.2 Virtual Wi-Fi AP Interface
+        let existing_vap = wireless_rows
+            .iter()
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_IFACE));
+        let vap_res = if let Some(row) = existing_vap {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/interface/wireless/set".into(),
+                    format!("=.id={}", id),
+                    format!("=master-interface={}", master_iface),
+                    format!("=ssid={}", ssid),
+                    format!("=security-profile={}", EXADROP_VAP_SEC_PROFILE),
+                    "=default-forwarding=no".into(),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "updated",
+                        format!("Diperbarui {} (SSID: {})", EXADROP_VAP_IFACE, ssid),
+                    )
+                })
+        } else {
+            client
+                .command(&[
+                    "/interface/wireless/add".into(),
+                    format!("=name={}", EXADROP_VAP_IFACE),
+                    format!("=master-interface={}", master_iface),
+                    format!("=ssid={}", ssid),
+                    format!("=security-profile={}", EXADROP_VAP_SEC_PROFILE),
+                    "=default-forwarding=no".into(),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "applied",
+                        format!(
+                            "Dibuat {} di atas {} (SSID: {})",
+                            EXADROP_VAP_IFACE, master_iface, ssid
+                        ),
+                    )
+                })
+        };
+        match vap_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "Virtual Wi-Fi AP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => {
+                steps.push(ApplyStepResult {
+                    step: "Virtual Wi-Fi AP".to_string(),
+                    status: "failed".to_string(),
+                    detail: e.to_string(),
+                });
+                return Ok(());
+            }
+        }
+
+        // 4.3 IP Address on Virtual AP
+        let gateway_ip = format!("{}.1", subnet);
+        let addr_cidr = format!("{}/24", gateway_ip);
+        let addr_rows = client
+            .command(&["/ip/address/print".into()])
+            .await
+            .unwrap_or_default();
+        let existing_addr = addr_rows.iter().find(|r| {
+            r.get("interface").map(String::as_str) == Some(EXADROP_VAP_IFACE)
+                || r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)
+        });
+        let addr_res = if let Some(row) = existing_addr {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/address/set".into(),
+                    format!("=.id={}", id),
+                    format!("=address={}", addr_cidr),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "updated",
+                        format!("Diperbarui {} pada {}", addr_cidr, EXADROP_VAP_IFACE),
+                    )
+                })
+        } else {
+            client
+                .command(&[
+                    "/ip/address/add".into(),
+                    format!("=address={}", addr_cidr),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "applied",
+                        format!("Ditambahkan {} pada {}", addr_cidr, EXADROP_VAP_IFACE),
+                    )
+                })
+        };
+        match addr_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "IP Address Virtual AP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "IP Address Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 4.4 IP Pool (RouterOS 6 rejects =comment= on /ip/pool)
+        let pool_ranges = format!("{}.10-{}.250", subnet, subnet);
+        let pool_rows = client
+            .command(&["/ip/pool/print".into()])
+            .await
+            .unwrap_or_default();
+        let pool_res = if let Some(row) = pool_rows
+            .iter()
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_POOL))
+        {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/pool/set".into(),
+                    format!("=.id={}", id),
+                    format!("=name={}", EXADROP_VAP_POOL),
+                    format!("=ranges={}", pool_ranges),
+                ])
+                .await
+                .map(|_| ("updated", format!("{} ({})", EXADROP_VAP_POOL, pool_ranges)))
+        } else {
+            client
+                .command(&[
+                    "/ip/pool/add".into(),
+                    format!("=name={}", EXADROP_VAP_POOL),
+                    format!("=ranges={}", pool_ranges),
+                ])
+                .await
+                .map(|_| ("applied", format!("{} ({})", EXADROP_VAP_POOL, pool_ranges)))
+        };
+        match pool_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "IP Pool Virtual AP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "IP Pool Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 4.5 DHCP Network & DHCP Server
+        let network_cidr = format!("{}.0/24", subnet);
+        let net_rows = client
+            .command(&["/ip/dhcp-server/network/print".into()])
+            .await
+            .unwrap_or_default();
+        let existing_net = net_rows.iter().find(|r| {
+            r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)
+                || r.get("address").map(String::as_str) == Some(network_cidr.as_str())
+        });
+        let net_res = if let Some(row) = existing_net {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/dhcp-server/network/set".into(),
+                    format!("=.id={}", id),
+                    format!("=address={}", network_cidr),
+                    format!("=gateway={}", gateway_ip),
+                    format!("=dns-server={}", gateway_ip),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| ("updated", format!("Network {}", network_cidr)))
+        } else {
+            client
+                .command(&[
+                    "/ip/dhcp-server/network/add".into(),
+                    format!("=address={}", network_cidr),
+                    format!("=gateway={}", gateway_ip),
+                    format!("=dns-server={}", gateway_ip),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| ("applied", format!("Network {}", network_cidr)))
+        };
+        if let Err(e) = &net_res {
+            steps.push(ApplyStepResult {
+                step: "DHCP Network Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            });
+        }
+
+        let dhcp_rows = client
+            .command(&["/ip/dhcp-server/print".into()])
+            .await
+            .unwrap_or_default();
+        let dhcp_res = if let Some(row) = dhcp_rows
+            .iter()
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_DHCP))
+        {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/dhcp-server/set".into(),
+                    format!("=.id={}", id),
+                    format!("=name={}", EXADROP_VAP_DHCP),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    format!("=address-pool={}", EXADROP_VAP_POOL),
+                    "=lease-time=1h".into(),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "updated",
+                        format!("Diperbarui {} ({})", EXADROP_VAP_DHCP, network_cidr),
+                    )
+                })
+        } else {
+            client
+                .command(&[
+                    "/ip/dhcp-server/add".into(),
+                    format!("=name={}", EXADROP_VAP_DHCP),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    format!("=address-pool={}", EXADROP_VAP_POOL),
+                    "=lease-time=1h".into(),
+                    "=disabled=no".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "applied",
+                        format!("Dibuat {} ({})", EXADROP_VAP_DHCP, network_cidr),
+                    )
+                })
+        };
+        match dhcp_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "DHCP Server Virtual AP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "DHCP Server Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 4.6 Dedicated Portal HTML via FTP (hotspot-exadrop/login.html & rlogin.html)
+        match FtpClient::connect_and_login(&req.host, ftp_port, &req.username, &req.password).await
+        {
+            Ok(mut ftp) => {
+                let html = build_redirect_login_html(exadrop_url, &self.shop_name);
+                let login_path = format!("{}/login.html", vap_html_dir);
+                let rlogin_path = format!("{}/rlogin.html", vap_html_dir);
+                let ftp_res: Result<String, AppError> = async {
+                    ftp.ensure_dir(&vap_html_dir).await?;
+                    ftp.upload_file(&login_path, html.as_bytes()).await?;
+                    ftp.upload_file(&rlogin_path, html.as_bytes()).await?;
+                    Ok(format!(
+                        "Redirect dipasang di {} & {} (hotspot lama tidak disentuh)",
+                        login_path, rlogin_path
+                    ))
+                }
+                .await;
+                ftp.quit().await;
+
+                match ftp_res {
+                    Ok(detail) => steps.push(ApplyStepResult {
+                        step: "Portal HTML Virtual AP".to_string(),
+                        status: "applied".to_string(),
+                        detail,
+                    }),
+                    Err(e) => steps.push(ApplyStepResult {
+                        step: "Portal HTML Virtual AP".to_string(),
+                        status: "failed".to_string(),
+                        detail: e.to_string(),
+                    }),
+                }
+            }
+            Err(e) => steps.push(ApplyStepResult {
+                step: "Portal HTML Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: format!(
+                    "Gagal konek FTP port {} (pastikan service ftp aktif): {}",
+                    ftp_port, e
+                ),
+            }),
+        }
+
+        // 4.7 Separate Hotspot Profile & Server (RouterOS 6 rejects =comment= on both)
+        let hs_prof_rows = client
+            .command(&["/ip/hotspot/profile/print".into()])
+            .await
+            .unwrap_or_default();
+        let hs_prof_res = if let Some(row) = hs_prof_rows
+            .iter()
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_PROFILE))
+        {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/hotspot/profile/set".into(),
+                    format!("=.id={}", id),
+                    format!("=name={}", EXADROP_VAP_HS_PROFILE),
+                    format!("=hotspot-address={}", gateway_ip),
+                    format!("=dns-name={}", dns_name),
+                    format!("=html-directory={}", vap_html_dir),
+                    "=login-by=http-chap".into(),
+                ])
+                .await
+                .map(|_| ("updated", format!("Profile {}", EXADROP_VAP_HS_PROFILE)))
+        } else {
+            client
+                .command(&[
+                    "/ip/hotspot/profile/add".into(),
+                    format!("=name={}", EXADROP_VAP_HS_PROFILE),
+                    format!("=hotspot-address={}", gateway_ip),
+                    format!("=dns-name={}", dns_name),
+                    format!("=html-directory={}", vap_html_dir),
+                    "=login-by=http-chap".into(),
+                ])
+                .await
+                .map(|_| ("applied", format!("Profile {}", EXADROP_VAP_HS_PROFILE)))
+        };
+        if let Err(e) = &hs_prof_res {
+            steps.push(ApplyStepResult {
+                step: "Hotspot Profile Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            });
+        }
+
+        let hs_rows = client
+            .command(&["/ip/hotspot/print".into()])
+            .await
+            .unwrap_or_default();
+        let hs_res = if let Some(row) = hs_rows
+            .iter()
+            .find(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER))
+        {
+            let id = row.get(".id").cloned().unwrap_or_default();
+            client
+                .command(&[
+                    "/ip/hotspot/set".into(),
+                    format!("=.id={}", id),
+                    format!("=name={}", EXADROP_VAP_HS_SERVER),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    format!("=address-pool={}", EXADROP_VAP_POOL),
+                    format!("=profile={}", EXADROP_VAP_HS_PROFILE),
+                    "=disabled=no".into(),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "updated",
+                        format!(
+                            "Hotspot {} aktif di {}",
+                            EXADROP_VAP_HS_SERVER, EXADROP_VAP_IFACE
+                        ),
+                    )
+                })
+        } else {
+            client
+                .command(&[
+                    "/ip/hotspot/add".into(),
+                    format!("=name={}", EXADROP_VAP_HS_SERVER),
+                    format!("=interface={}", EXADROP_VAP_IFACE),
+                    format!("=address-pool={}", EXADROP_VAP_POOL),
+                    format!("=profile={}", EXADROP_VAP_HS_PROFILE),
+                    "=disabled=no".into(),
+                ])
+                .await
+                .map(|_| {
+                    (
+                        "applied",
+                        format!(
+                            "Hotspot {} dibuat di {}",
+                            EXADROP_VAP_HS_SERVER, EXADROP_VAP_IFACE
+                        ),
+                    )
+                })
+        };
+        match hs_res {
+            Ok((status, detail)) => steps.push(ApplyStepResult {
+                step: "Hotspot Server Virtual AP".to_string(),
+                status: status.to_string(),
+                detail,
+            }),
+            Err(e) => steps.push(ApplyStepResult {
+                step: "Hotspot Server Virtual AP".to_string(),
+                status: "failed".to_string(),
+                detail: e.to_string(),
+            }),
+        }
+
+        // 4.8 Firewall Isolation (block internet & other LAN devices)
+        if req.block_internet {
+            let fw_rows = client
+                .command(&["/ip/firewall/filter/print".into()])
+                .await
+                .unwrap_or_default();
+            for row in fw_rows
+                .iter()
+                .filter(|r| r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT))
+            {
+                if let Some(id) = row.get(".id") {
+                    let _ = client
+                        .command(&["/ip/firewall/filter/remove".into(), format!("=.id={}", id)])
+                        .await;
+                }
+            }
+
+            let allow_res = client
+                .command(&[
+                    "/ip/firewall/filter/add".into(),
+                    "=chain=forward".into(),
+                    format!("=in-interface={}", EXADROP_VAP_IFACE),
+                    format!("=dst-address={}", server_ip),
+                    "=protocol=tcp".into(),
+                    format!("=dst-port={}", server_port),
+                    "=action=accept".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await;
+            let drop_res = client
+                .command(&[
+                    "/ip/firewall/filter/add".into(),
+                    "=chain=forward".into(),
+                    format!("=in-interface={}", EXADROP_VAP_IFACE),
+                    "=action=drop".into(),
+                    format!("=comment={}", EXADROP_VAP_COMMENT),
+                ])
+                .await;
+
+            match (allow_res, drop_res) {
+                (Ok(_), Ok(_)) => steps.push(ApplyStepResult {
+                    step: "Firewall Isolasi Print".to_string(),
+                    status: "applied".to_string(),
+                    detail: format!(
+                        "Hanya izinkan {}:{} dari {}, trafik internet & LAN lain diblokir",
+                        server_ip, server_port, EXADROP_VAP_IFACE
+                    ),
+                }),
+                (Err(e), _) | (_, Err(e)) => steps.push(ApplyStepResult {
+                    step: "Firewall Isolasi Print".to_string(),
+                    status: "failed".to_string(),
+                    detail: e.to_string(),
+                }),
+            }
+        }
+
+        Ok(())
+    }
+
+    pub async fn remove_virtual_ap(
+        &self,
+        req: &MikrotikRemoveVirtualApRequest,
+    ) -> Result<MikrotikRemoveVirtualApResponse, AppError> {
+        let port = req.port.unwrap_or(8728);
+        let ftp_port = req.ftp_port.unwrap_or(21);
+        let vap_html_dir = resolve_vap_html_dir(req.hotspot_html_dir.as_deref());
+
+        let mut client = RouterOsClient::connect(&req.host, port).await?;
+        client.login(&req.username, &req.password).await?;
+
+        let mut steps = Vec::new();
+
+        // Remove in reverse dependency order
+        type RowMatcher = fn(&std::collections::HashMap<String, String>) -> bool;
+        let cleanup_targets: Vec<(&str, &str, &str, RowMatcher)> = vec![
+            (
+                "Firewall Isolasi Print",
+                "/ip/firewall/filter/print",
+                "/ip/firewall/filter/remove",
+                |r| r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT),
+            ),
+            (
+                "Hotspot Server Virtual AP",
+                "/ip/hotspot/print",
+                "/ip/hotspot/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER),
+            ),
+            (
+                "Hotspot Profile Virtual AP",
+                "/ip/hotspot/profile/print",
+                "/ip/hotspot/profile/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_PROFILE),
+            ),
+            (
+                "DHCP Server Virtual AP",
+                "/ip/dhcp-server/print",
+                "/ip/dhcp-server/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_DHCP),
+            ),
+            (
+                "DHCP Network Virtual AP",
+                "/ip/dhcp-server/network/print",
+                "/ip/dhcp-server/network/remove",
+                |r| r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT),
+            ),
+            (
+                "IP Pool Virtual AP",
+                "/ip/pool/print",
+                "/ip/pool/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_POOL),
+            ),
+            (
+                "IP Address Virtual AP",
+                "/ip/address/print",
+                "/ip/address/remove",
+                |r| {
+                    r.get("interface").map(String::as_str) == Some(EXADROP_VAP_IFACE)
+                        || r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)
+                },
+            ),
+            (
+                "Virtual Wi-Fi AP",
+                "/interface/wireless/print",
+                "/interface/wireless/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_IFACE),
+            ),
+            (
+                "Security Profile Wi-Fi",
+                "/interface/wireless/security-profiles/print",
+                "/interface/wireless/security-profiles/remove",
+                |r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_SEC_PROFILE),
+            ),
+        ];
+
+        for (label, print_cmd, remove_cmd, predicate) in cleanup_targets {
+            let rows = client
+                .command(&[print_cmd.to_string()])
+                .await
+                .unwrap_or_default();
+            let matching_ids: Vec<String> = rows
+                .iter()
+                .filter(|r| predicate(r))
+                .filter_map(|r| r.get(".id").cloned())
+                .collect();
+
+            if matching_ids.is_empty() {
+                steps.push(ApplyStepResult {
+                    step: label.to_string(),
+                    status: "skipped".to_string(),
+                    detail: "Tidak ditemukan (sudah bersih)".to_string(),
+                });
+                continue;
+            }
+
+            let mut removed = 0usize;
+            let mut last_err = None;
+            for id in matching_ids {
+                match client
+                    .command(&[remove_cmd.to_string(), format!("=.id={}", id)])
+                    .await
+                {
+                    Ok(_) => removed += 1,
+                    Err(e) => last_err = Some(e.to_string()),
+                }
+            }
+            if let Some(err) = last_err {
+                steps.push(ApplyStepResult {
+                    step: label.to_string(),
+                    status: "failed".to_string(),
+                    detail: err,
+                });
+            } else {
+                steps.push(ApplyStepResult {
+                    step: label.to_string(),
+                    status: "applied".to_string(),
+                    detail: format!("{} item dihapus", removed),
+                });
+            }
+        }
+
+        // Best-effort FTP cleanup of hotspot-exadrop folder
+        match FtpClient::connect_and_login(&req.host, ftp_port, &req.username, &req.password).await
+        {
+            Ok(mut ftp) => {
+                let res: Result<(), AppError> = async {
+                    ftp.delete_file(&format!("{}/login.html", vap_html_dir))
+                        .await?;
+                    ftp.delete_file(&format!("{}/rlogin.html", vap_html_dir))
+                        .await?;
+                    ftp.remove_dir(&vap_html_dir).await?;
+                    Ok(())
+                }
+                .await;
+                ftp.quit().await;
+                match res {
+                    Ok(()) => steps.push(ApplyStepResult {
+                        step: "Portal HTML Virtual AP".to_string(),
+                        status: "applied".to_string(),
+                        detail: format!("Folder {} dibersihkan", vap_html_dir),
+                    }),
+                    Err(e) => steps.push(ApplyStepResult {
+                        step: "Portal HTML Virtual AP".to_string(),
+                        status: "skipped".to_string(),
+                        detail: format!("Lewati hapus folder FTP: {}", e),
+                    }),
+                }
+            }
+            Err(e) => steps.push(ApplyStepResult {
+                step: "Portal HTML Virtual AP".to_string(),
+                status: "skipped".to_string(),
+                detail: format!("FTP tidak terhubung, hapus folder manual jika perlu: {}", e),
+            }),
+        }
+
+        tracing::info!(
+            host = %req.host,
+            steps = steps.len(),
+            "Removed ExaDrop Virtual Wi-Fi AP from MikroTik router"
+        );
+
+        Ok(MikrotikRemoveVirtualApResponse { steps })
     }
 
     pub async fn restore_login_html(

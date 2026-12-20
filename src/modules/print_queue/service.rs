@@ -478,7 +478,6 @@ impl PrintQueueService {
             port: self.config.port,
             auto_cleanup_enabled: self.config.auto_cleanup_enabled,
             auto_cleanup_hours: self.config.auto_cleanup_hours,
-            requires_access_code: false,
             public_url: None,
         }
     }

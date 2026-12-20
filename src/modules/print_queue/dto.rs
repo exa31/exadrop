@@ -86,7 +86,6 @@ pub struct PublicConfigResponse {
     pub port: u16,
     pub auto_cleanup_enabled: bool,
     pub auto_cleanup_hours: i64,
-    pub requires_access_code: bool,
     pub public_url: Option<String>,
 }
 

@@ -51,6 +51,16 @@ pub struct DhcpLeaseInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WirelessInterfaceInfo {
+    pub name: String,
+    pub ssid: String,
+    pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_interface: Option<String>,
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MikrotikInspectResponse {
     pub host: String,
     pub port: u16,
@@ -63,6 +73,10 @@ pub struct MikrotikInspectResponse {
     pub ip_addresses: Vec<String>,
     pub hotspots: Vec<HotspotInfo>,
     pub dhcp_leases: Vec<DhcpLeaseInfo>,
+    pub wireless_interfaces: Vec<WirelessInterfaceInfo>,
+    pub has_virtual_ap: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub virtual_ap_ssid: Option<String>,
     pub has_exadrop_walled_garden: bool,
     pub has_exadrop_dns: bool,
     pub suggested_server_ip: String,
@@ -89,6 +103,13 @@ pub struct MikrotikApplyRequest {
     pub dns_name: Option<String>,
     #[serde(default)]
     pub make_dhcp_static: bool,
+    #[serde(default = "default_setup_mode")]
+    pub setup_mode: String,
+    pub virtual_ap_master_iface: Option<String>,
+    pub virtual_ap_ssid: Option<String>,
+    pub virtual_ap_subnet: Option<String>,
+    #[serde(default = "default_true")]
+    pub block_internet: bool,
     #[serde(default = "default_login_mode")]
     pub login_html_mode: String,
     pub hotspot_html_dir: Option<String>,
@@ -96,6 +117,10 @@ pub struct MikrotikApplyRequest {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_setup_mode() -> String {
+    "existing_hotspot".to_string()
 }
 
 fn default_login_mode() -> String {
@@ -125,4 +150,22 @@ pub struct MikrotikRestoreRequest {
     #[serde(default)]
     pub password: String,
     pub hotspot_html_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Validate)]
+pub struct MikrotikRemoveVirtualApRequest {
+    #[validate(length(min = 1, max = 100, message = "Router IP/host is required"))]
+    pub host: String,
+    pub port: Option<u16>,
+    pub ftp_port: Option<u16>,
+    #[validate(length(min = 1, max = 64, message = "Username is required"))]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    pub hotspot_html_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MikrotikRemoveVirtualApResponse {
+    pub steps: Vec<ApplyStepResult>,
 }

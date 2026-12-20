@@ -170,6 +170,48 @@ impl FtpClient {
         Ok(())
     }
 
+    pub async fn ensure_dir(&mut self, dir: &str) -> Result<(), AppError> {
+        let mut current = String::new();
+        for segment in dir.trim_matches('/').split('/').filter(|s| !s.is_empty()) {
+            if !current.is_empty() {
+                current.push('/');
+            }
+            current.push_str(segment);
+            let (code, msg) = self.send_cmd(&format!("MKD {}", current)).await?;
+            if code >= 400 && code != 550 {
+                return Err(AppError::bad_request(
+                    format!("FTP MKD '{}' failed ({}): {}", current, code, msg),
+                    CODE_MIKROTIK_FTP_ERROR,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn delete_file(&mut self, remote_path: &str) -> Result<(), AppError> {
+        let (code, msg) = self.send_cmd(&format!("DELE {}", remote_path)).await?;
+        if code >= 400 && code != 550 {
+            return Err(AppError::bad_request(
+                format!("FTP DELE '{}' failed ({}): {}", remote_path, code, msg),
+                CODE_MIKROTIK_FTP_ERROR,
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn remove_dir(&mut self, dir: &str) -> Result<(), AppError> {
+        let (code, msg) = self
+            .send_cmd(&format!("RMD {}", dir.trim_matches('/')))
+            .await?;
+        if code >= 400 && code != 550 {
+            return Err(AppError::bad_request(
+                format!("FTP RMD '{}' failed ({}): {}", dir, code, msg),
+                CODE_MIKROTIK_FTP_ERROR,
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn quit(mut self) {
         let _ = self.writer.write_all(b"QUIT\r\n").await;
         let _ = self.writer.flush().await;

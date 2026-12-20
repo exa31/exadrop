@@ -61,12 +61,12 @@ Buka halaman **[GitHub Releases](https://github.com/exa31/exadrop/releases)**:
 ### Dashboard Kasir (`/dashboard`, `/kasir`, `/admin`)
 - **Realtime SSE** (`/api/v1/realtime/sse`) — antrian baru langsung muncul tanpa refresh.
 - **Notifikasi Suara (*ding-dong!*)** berbasis Web Audio API (tanpa file audio eksternal) + tombol toggle & **Tes Suara** + toast notifikasi visual.
-- **Mode Online / Tunnel (Opsional)** — aktifkan **Cloudflare Quick Tunnel** (gratis tanpa akun), **Named Tunnel** (domain sendiri), atau **Custom URL** (ngrok/Tailscale) lengkap dengan **QR Code SVG offline**, isolasi keamanan otomatis (Dashboard Kasir & Explorer tetap terkunci lokal), rate limiting, Kode Akses Upload opsional, dan PIN Dashboard Jarak Jauh opsional.
+- **Mode Online / Tunnel (Opsional)** — aktifkan **Cloudflare Quick Tunnel** (gratis tanpa akun), **Named Tunnel** (domain sendiri), atau **Custom URL** (ngrok/Tailscale) lengkap dengan **QR Code SVG offline**, bebas upload tanpa kode akses, isolasi keamanan otomatis (Dashboard Kasir & Explorer tetap terkunci lokal), rate limiting, dan PIN Dashboard Jarak Jauh opsional.
 - Filter status (`Semua`, `Menunggu`, `Diproses`, `Selesai`) & pencarian cepat (`<search>`).
 - Aksi per file: **Preview** (lightbox gambar/PDF + tombol cetak), **Download**, dan **Explorer** (Finder / Windows Explorer / `xdg-open`).
 - Aksi per antrian: **Buka Folder**, **Proses**, **Tandai Selesai**, **Buka Lagi**, **Hapus**.
 - **Auto-Cleanup Privasi**: Tombol **Bersihkan File Selesai**, **Hapus File Lama**, serta background job otomatis tiap 30 menit (default >24 jam).
-- **Auto-Setup MikroTik Langsung dari Aplikasi** — scan router MikroTik di LAN, konek via RouterOS API, pasang Walled Garden IP, DNS Static, DHCP Static Lease, dan suntik tombol **Upload File Print** ke `hotspot/login.html` via FTP (aman untuk QRIS/voucher + backup otomatis & tombol Restore 1-klik).
+- **Auto-Setup MikroTik Langsung dari Aplikasi** — scan router MikroTik di LAN, konek via RouterOS API, dan pilih **Opsi 2 (Rekomendasi): Virtual Wi-Fi Print AP (`wlan-exadrop`)** terpisah tanpa internet (tidak mengganggu Wi-Fi voucher/QRIS + rollback 1-klik) atau **Opsi 1** (suntik tombol ke `hotspot/login.html` via FTP dengan backup otomatis).
 - **Cetak Poster QR Meja Kasir (`/poster-qr`)** — layout siap cetak A5/A6 untuk QR Wi-Fi Lokal maupun QR Paket Data (Online Tunnel).
 
 ---

@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use crate::{
     constants::codes::{
-        CODE_BAD_REQUEST, CODE_FILE_TOO_LARGE, CODE_INVALID_UPLOAD_CODE, CODE_LOCAL_ACCESS_ONLY,
-        CODE_NO_FILES_UPLOADED, CODE_TOO_MANY_FILES,
+        CODE_BAD_REQUEST, CODE_FILE_TOO_LARGE, CODE_LOCAL_ACCESS_ONLY, CODE_NO_FILES_UPLOADED,
+        CODE_TOO_MANY_FILES,
     },
     modules::{
         print_queue::{
@@ -159,7 +159,6 @@ pub async fn require_local_lan_only(req: Request, next: Next) -> Response {
 async fn get_config_handler(State(state): State<PrintQueueHttpState>) -> impl IntoResponse {
     let mut cfg = state.service.get_public_config();
     if let Some(tunnel) = &state.tunnel {
-        cfg.requires_access_code = tunnel.requires_upload_access_code().await;
         cfg.public_url = tunnel.active_public_url().await;
     }
     BaseResponse::success(cfg, "Configuration retrieved")
@@ -196,7 +195,6 @@ async fn upload_files_handler(
     })?;
 
     let mut customer_name = String::new();
-    let mut provided_access_code: Option<String> = None;
     let mut staged_files: Vec<StagedFile> = Vec::new();
 
     let parse_result: Result<(), AppError> = async {
@@ -285,26 +283,6 @@ async fn upload_files_handler(
                     .filter(|c| !c.is_control())
                     .take(MAX_CUSTOMER_NAME_CHARS)
                     .collect();
-            } else if field_name == "access_code" {
-                let text = field.text().await.map_err(|e| {
-                    AppError::bad_request(
-                        format!("Invalid access code field: {}", e),
-                        CODE_BAD_REQUEST,
-                    )
-                })?;
-                provided_access_code = Some(text);
-            }
-        }
-
-        if let Some(tunnel) = &state.tunnel {
-            if !tunnel
-                .verify_upload_access_code(provided_access_code.as_deref())
-                .await
-            {
-                return Err(AppError::forbidden(
-                    "Invalid or missing shop upload access code",
-                    CODE_INVALID_UPLOAD_CODE,
-                ));
             }
         }
 

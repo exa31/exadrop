@@ -209,6 +209,36 @@
             </div>
 
             <div class="tunnel-field" style="margin-top:0.65rem;">
+              <label for="mt-setup-mode">Mode Setup Wi-Fi MikroTik</label>
+              <select id="mt-setup-mode" class="tunnel-input">
+                <option value="virtual_ap">Opsi 2 (Rekomendasi): Buat Wi-Fi Print Terpisah (Virtual AP — Tanpa Internet, Voucher/QRIS Aman)</option>
+                <option value="existing_hotspot">Opsi 1: Pakai Wi-Fi Hotspot Eksisting (Tambah Tombol di login.html)</option>
+              </select>
+            </div>
+
+            <div id="mt-vap-options" class="mt-card" style="margin-top:0.65rem;margin-bottom:0.5rem;background:#ffffff;">
+              <div class="mt-grid">
+                <div class="tunnel-field">
+                  <label for="mt-vap-master">Master Interface Wi-Fi</label>
+                  <select id="mt-vap-master" class="tunnel-input"></select>
+                </div>
+                <div class="tunnel-field">
+                  <label for="mt-vap-ssid">Nama Wi-Fi Print (SSID)</label>
+                  <input type="text" id="mt-vap-ssid" class="tunnel-input" value="PRINT-EXADROP" maxlength="32" placeholder="PRINT-EXADROP">
+                </div>
+                <div class="tunnel-field">
+                  <label for="mt-vap-subnet">Subnet IP Virtual AP (/24)</label>
+                  <input type="text" id="mt-vap-subnet" class="tunnel-input" value="192.168.201" placeholder="192.168.201">
+                </div>
+              </div>
+              <label class="tunnel-check-inline" style="margin-top:0.35rem;">
+                <input type="checkbox" id="mt-vap-block-internet" checked>
+                <span>Blokir internet &amp; perangkat LAN lain di Wi-Fi Print (pelanggan hanya bisa akses ExaDrop)</span>
+              </label>
+              <p class="mt-hint" style="margin-top:0.4rem;margin-bottom:0;">Folder portal terpisah (<code>hotspot-exadrop/</code>) dibuat otomatis sehingga <code>hotspot/login.html</code> &amp; rule QRIS lama tidak disentuh.</p>
+            </div>
+
+            <div id="mt-existing-options" class="tunnel-field" style="margin-top:0.65rem;" hidden>
               <label for="mt-login-mode">Mode <code>hotspot/login.html</code> (via FTP)</label>
               <select id="mt-login-mode" class="tunnel-input">
                 <option value="inject_button">Tambahkan tombol "Upload File Print" (Aman — tidak merusak QRIS/Trial)</option>
@@ -219,6 +249,7 @@
 
             <div class="mt-actions">
               <button type="submit" class="btn btn-primary btn-sm" id="mt-apply-btn">Terapkan ke MikroTik Sekarang</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" id="mt-remove-vap-btn" hidden>Hapus Virtual Wi-Fi Print</button>
               <button type="button" class="btn btn-danger-outline btn-sm" id="mt-restore-btn">Restore Backup login.html</button>
             </div>
           </form>
@@ -321,11 +352,6 @@
             </label>
 
             <hr class="tunnel-sep">
-
-            <div class="tunnel-field">
-              <label for="upload-access-code-input">Kode Akses Upload (Opsional — anti spam)</label>
-              <input type="text" id="upload-access-code-input" class="tunnel-input" maxlength="32" placeholder="Kosongkan agar pelanggan bebas upload">
-            </div>
 
             <div class="tunnel-field">
               <label for="remote-pin-input">PIN Dashboard Jarak Jauh (Opsional)</label>

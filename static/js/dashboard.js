@@ -58,7 +58,6 @@
   const tunnelUrlGroup = document.getElementById("tunnel-url-group");
   const tunnelCustomUrlInput = document.getElementById("tunnel-custom-url-input");
   const tunnelAutoStart = document.getElementById("tunnel-auto-start");
-  const uploadAccessCodeInput = document.getElementById("upload-access-code-input");
   const remotePinInput = document.getElementById("remote-pin-input");
   const clearRemotePin = document.getElementById("clear-remote-pin");
   const qrTabLan = document.getElementById("qr-tab-lan");
@@ -91,8 +90,16 @@
   const mtOptWg = document.getElementById("mt-opt-wg");
   const mtOptDns = document.getElementById("mt-opt-dns");
   const mtOptDhcp = document.getElementById("mt-opt-dhcp");
+  const mtSetupMode = document.getElementById("mt-setup-mode");
+  const mtVapOptions = document.getElementById("mt-vap-options");
+  const mtVapMaster = document.getElementById("mt-vap-master");
+  const mtVapSsid = document.getElementById("mt-vap-ssid");
+  const mtVapSubnet = document.getElementById("mt-vap-subnet");
+  const mtVapBlockInternet = document.getElementById("mt-vap-block-internet");
+  const mtExistingOptions = document.getElementById("mt-existing-options");
   const mtLoginMode = document.getElementById("mt-login-mode");
   const mtApplyBtn = document.getElementById("mt-apply-btn");
+  const mtRemoveVapBtn = document.getElementById("mt-remove-vap-btn");
   const mtRestoreBtn = document.getElementById("mt-restore-btn");
   const mtResultsList = document.getElementById("mt-results-list");
   let mtLastInspect = null;
@@ -780,7 +787,6 @@
       tunnelModeSelect.value = data.settings.tunnel_mode || "off";
       tunnelCustomUrlInput.value = data.settings.tunnel_custom_url || "";
       tunnelAutoStart.checked = Boolean(data.settings.tunnel_auto_start);
-      uploadAccessCodeInput.value = data.settings.upload_access_code || "";
       tunnelTokenInput.placeholder = data.settings.has_tunnel_token
         ? "Token sudah tersimpan (kosongkan jika tidak diubah)"
         : "Paste token eyJ...";
@@ -857,7 +863,6 @@
       clear_tunnel_token: tunnelClearToken.checked,
       tunnel_custom_url: tunnelCustomUrlInput.value.trim(),
       tunnel_auto_start: tunnelAutoStart.checked,
-      upload_access_code: uploadAccessCodeInput.value.trim(),
       remote_dashboard_pin: remotePinInput.value.trim() || null,
       clear_remote_dashboard_pin: clearRemotePin.checked,
     };
@@ -916,8 +921,31 @@
     mtPanelManual.hidden = isAuto;
   }
 
+  function syncMtSetupModeVisibility() {
+    const isVap = mtSetupMode.value === "virtual_ap";
+    mtVapOptions.hidden = !isVap;
+    mtExistingOptions.hidden = isVap;
+    mtRestoreBtn.hidden = isVap;
+    mtRemoveVapBtn.hidden = !isVap && !(mtLastInspect && mtLastInspect.has_virtual_ap);
+  }
+
+  function renderMtResults(steps) {
+    mtResultsList.textContent = "";
+    for (const s of steps) {
+      const li = document.createElement("li");
+      const tag = document.createElement("span");
+      tag.className = s.status === "failed" ? "mt-res-fail" : s.status === "skipped" ? "mt-res-skip" : "mt-res-ok";
+      tag.textContent = "[" + s.status.toUpperCase() + "] ";
+      li.appendChild(tag);
+      li.appendChild(document.createTextNode(s.step + ": " + s.detail));
+      mtResultsList.appendChild(li);
+    }
+    mtResultsList.hidden = steps.length === 0;
+  }
+
   mtTabAuto.addEventListener("click", () => switchMtTab("auto"));
   mtTabManual.addEventListener("click", () => switchMtTab("manual"));
+  mtSetupMode.addEventListener("change", syncMtSetupModeVisibility);
 
   mtScanBtn.addEventListener("click", async () => {
     mtScanBtn.disabled = true;
@@ -984,10 +1012,37 @@
       mtApplySection.hidden = false;
       mtServerIpInput.value = info.suggested_server_ip || "";
 
+      const masters = (info.wireless_interfaces || []).filter(
+        (w) => !w.master_interface && w.name !== "wlan-exadrop"
+      );
+      mtVapMaster.textContent = "";
+      if (masters.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "Tidak ada interface Wi-Fi master";
+        mtVapMaster.appendChild(opt);
+      } else {
+        for (const w of masters) {
+          const opt = document.createElement("option");
+          opt.value = w.name;
+          opt.textContent = w.name + (w.ssid ? " (" + w.ssid + ")" : "");
+          mtVapMaster.appendChild(opt);
+        }
+      }
+      if (info.virtual_ap_ssid) {
+        mtVapSsid.value = info.virtual_ap_ssid;
+      }
+      mtSetupMode.value = masters.length > 0 ? "virtual_ap" : "existing_hotspot";
+      syncMtSetupModeVisibility();
+
       const hsNames = (info.hotspots || []).map((h) => h.name + " (" + h.interface + ", dir: " + h.html_directory + ")").join(", ") || "tidak terdeteksi";
+      const vapStatus = info.has_virtual_ap
+        ? "Aktif" + (info.virtual_ap_ssid ? " (" + info.virtual_ap_ssid + ")" : "")
+        : "Belum ada";
       mtRouterSummary.textContent =
         "Terhubung ke " + info.identity + " (" + info.board_name + " • RouterOS " + info.version + ") | " +
         "Hotspot: " + hsNames + " | " +
+        "Virtual Wi-Fi Print: " + vapStatus + " | " +
         "FTP: " + (info.ftp_enabled ? "Aktif (:" + info.ftp_port + ")" : "Nonaktif") + " | " +
         "Walled Garden ExaDrop: " + (info.has_exadrop_walled_garden ? "Sudah ada" : "Belum ada");
 
@@ -1016,9 +1071,12 @@
 
   mtApplyForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const isVap = mtSetupMode.value === "virtual_ap";
     const ok = await showConfirm(
-      "Terapkan setup ExaDrop ke MikroTik?",
-      "Perubahan hanya menambahkan/memperbarui rule berlabel ExaDrop dan membuat backup login.html sebelum diubah.",
+      isVap ? "Buat Virtual Wi-Fi Print di MikroTik?" : "Terapkan setup ExaDrop ke MikroTik?",
+      isVap
+        ? "ExaDrop akan membuat SSID print terpisah (wlan-exadrop) tanpa mengganggu Wi-Fi voucher/QRIS yang sudah ada."
+        : "Perubahan hanya menambahkan/memperbarui rule berlabel ExaDrop dan membuat backup login.html sebelum diubah.",
       "Terapkan Sekarang"
     );
     if (!ok) return;
@@ -1047,28 +1105,69 @@
           add_dns_static: mtOptDns.checked,
           dns_name: mtDnsNameInput.value.trim() || "print.lokal",
           make_dhcp_static: mtOptDhcp.checked,
-          login_html_mode: mtLoginMode.value,
+          setup_mode: mtSetupMode.value,
+          virtual_ap_master_iface: isVap ? (mtVapMaster.value || null) : null,
+          virtual_ap_ssid: isVap ? (mtVapSsid.value.trim() || "PRINT-EXADROP") : null,
+          virtual_ap_subnet: isVap ? (mtVapSubnet.value.trim() || "192.168.201") : null,
+          block_internet: isVap ? mtVapBlockInternet.checked : true,
+          login_html_mode: isVap ? "none" : mtLoginMode.value,
           hotspot_html_dir: htmlDir,
         }),
       });
 
       const steps = body && body.data && Array.isArray(body.data.steps) ? body.data.steps : [];
-      for (const s of steps) {
-        const li = document.createElement("li");
-        const tag = document.createElement("span");
-        tag.className = s.status === "failed" ? "mt-res-fail" : s.status === "skipped" ? "mt-res-skip" : "mt-res-ok";
-        tag.textContent = "[" + s.status.toUpperCase() + "] ";
-        li.appendChild(tag);
-        li.appendChild(document.createTextNode(s.step + ": " + s.detail));
-        mtResultsList.appendChild(li);
+      renderMtResults(steps);
+      if (isVap && mtLastInspect) {
+        mtLastInspect.has_virtual_ap = true;
+        syncMtSetupModeVisibility();
       }
-      mtResultsList.hidden = false;
       setMtStatus("Proses setup selesai. Cek rincian tiap langkah di bawah.", "success");
     } catch (err) {
       setMtStatus("Gagal menerapkan setup: " + err.message, "error");
     } finally {
       mtApplyBtn.disabled = false;
       mtApplyBtn.textContent = "Terapkan ke MikroTik Sekarang";
+    }
+  });
+
+  mtRemoveVapBtn.addEventListener("click", async () => {
+    const ok = await showConfirm(
+      "Hapus Virtual Wi-Fi Print?",
+      "Semua interface wlan-exadrop, DHCP, Hotspot, firewall isolasi, dan folder hotspot-exadrop buatan ExaDrop akan dihapus. Hotspot voucher/QRIS lama tetap aman.",
+      "Ya, Hapus"
+    );
+    if (!ok) return;
+
+    mtRemoveVapBtn.disabled = true;
+    mtRemoveVapBtn.textContent = "Menghapus...";
+    const firstHotspot = mtLastInspect && mtLastInspect.hotspots && mtLastInspect.hotspots[0];
+    const htmlDir = (firstHotspot && firstHotspot.html_directory) || "hotspot";
+
+    try {
+      const body = await apiJson("/api/v1/mikrotik/remove-virtual-ap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: mtHostInput.value.trim(),
+          port: Number(mtPortInput.value) || 8728,
+          ftp_port: (mtLastInspect && mtLastInspect.ftp_port) || 21,
+          username: mtUserInput.value.trim(),
+          password: mtPassInput.value,
+          hotspot_html_dir: htmlDir,
+        }),
+      });
+      const steps = body && body.data && Array.isArray(body.data.steps) ? body.data.steps : [];
+      renderMtResults(steps);
+      if (mtLastInspect) {
+        mtLastInspect.has_virtual_ap = false;
+        syncMtSetupModeVisibility();
+      }
+      setMtStatus("Virtual Wi-Fi Print selesai dibersihkan.", "success");
+    } catch (err) {
+      setMtStatus("Gagal menghapus Virtual Wi-Fi Print: " + err.message, "error");
+    } finally {
+      mtRemoveVapBtn.disabled = false;
+      mtRemoveVapBtn.textContent = "Hapus Virtual Wi-Fi Print";
     }
   });
 

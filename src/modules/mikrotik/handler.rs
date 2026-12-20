@@ -8,7 +8,10 @@ use std::sync::Arc;
 
 use crate::{
     modules::mikrotik::{
-        dto::{MikrotikApplyRequest, MikrotikConnectRequest, MikrotikRestoreRequest},
+        dto::{
+            MikrotikApplyRequest, MikrotikConnectRequest, MikrotikRemoveVirtualApRequest,
+            MikrotikRestoreRequest,
+        },
         service::MikrotikService,
     },
     pkg::{errors::AppError, response::BaseResponse, validation::ValidatedJson},
@@ -20,6 +23,7 @@ pub fn mikrotik_router(service: Arc<MikrotikService>) -> Router {
         .route("/inspect", post(inspect_handler))
         .route("/apply", post(apply_handler))
         .route("/restore-login", post(restore_handler))
+        .route("/remove-virtual-ap", post(remove_virtual_ap_handler))
         .with_state(service)
 }
 
@@ -57,5 +61,16 @@ async fn restore_handler(
     Ok(BaseResponse::success(
         serde_json::json!({ "detail": detail }),
         "MikroTik login.html restored from backup",
+    ))
+}
+
+async fn remove_virtual_ap_handler(
+    State(service): State<Arc<MikrotikService>>,
+    ValidatedJson(payload): ValidatedJson<MikrotikRemoveVirtualApRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    let res = service.remove_virtual_ap(&payload).await?;
+    Ok(BaseResponse::success(
+        res,
+        "MikroTik Virtual Wi-Fi Print AP removed",
     ))
 }

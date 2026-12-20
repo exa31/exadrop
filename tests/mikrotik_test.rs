@@ -10,8 +10,14 @@ use exadrop::{
         mikrotik::{
             client::{encode_word_len, read_word_len, RouterOsClient},
             discovery::{discover_mikrotik_routers, parse_mndp_packet},
+            dto::{MikrotikApplyRequest, MikrotikRemoveVirtualApRequest},
             ftp::parse_pasv_addr,
-            service::{inject_exadrop_button_html, EXADROP_HTML_END, EXADROP_HTML_START},
+            service::{
+                inject_exadrop_button_html, parse_subnet_prefix, resolve_vap_html_dir,
+                MikrotikService, EXADROP_HTML_END, EXADROP_HTML_START, EXADROP_VAP_COMMENT,
+                EXADROP_VAP_DHCP, EXADROP_VAP_HS_PROFILE, EXADROP_VAP_HS_SERVER, EXADROP_VAP_IFACE,
+                EXADROP_VAP_POOL, EXADROP_VAP_SEC_PROFILE,
+            },
         },
         print_queue::{service::PrintQueueService, storage::StorageManager},
         tunnel::service::TunnelService,
@@ -302,6 +308,7 @@ async fn test_mikrotik_routes_blocked_from_tunnel_even_with_pin_and_poster_is_of
         ("POST", "/api/v1/mikrotik/inspect"),
         ("POST", "/api/v1/mikrotik/apply"),
         ("POST", "/api/v1/mikrotik/restore-login"),
+        ("POST", "/api/v1/mikrotik/remove-virtual-ap"),
     ] {
         let r = app
             .clone()
@@ -350,4 +357,359 @@ async fn test_mikrotik_routes_blocked_from_tunnel_even_with_pin_and_poster_is_of
     .to_ascii_lowercase();
     assert!(html.contains("scan qr untuk kirim file"));
     assert!(!html.contains("src=\"https://") && !html.contains("href=\"https://"));
+}
+
+#[test]
+fn test_parse_subnet_prefix_and_vap_html_dir() {
+    assert_eq!(parse_subnet_prefix(None).unwrap(), "192.168.201");
+    assert_eq!(parse_subnet_prefix(Some("  ")).unwrap(), "192.168.201");
+    assert_eq!(
+        parse_subnet_prefix(Some("192.168.201")).unwrap(),
+        "192.168.201"
+    );
+    assert_eq!(
+        parse_subnet_prefix(Some("192.168.201.0/24")).unwrap(),
+        "192.168.201"
+    );
+    assert_eq!(parse_subnet_prefix(Some("10.50.99.1")).unwrap(), "10.50.99");
+    assert!(parse_subnet_prefix(Some("999.168.1")).is_err());
+    assert!(parse_subnet_prefix(Some("192.168")).is_err());
+    assert!(parse_subnet_prefix(Some("abc.def.ghi")).is_err());
+
+    assert_eq!(
+        resolve_vap_html_dir(Some("flash/hotspot")),
+        "flash/hotspot-exadrop"
+    );
+    assert_eq!(resolve_vap_html_dir(Some("hotspot")), "hotspot-exadrop");
+    assert_eq!(resolve_vap_html_dir(None), "hotspot-exadrop");
+}
+
+#[tokio::test]
+async fn test_mikrotik_virtual_ap_apply_and_remove_mock() {
+    use std::collections::HashMap;
+    use tokio::io::AsyncBufReadExt;
+    use tokio::sync::Mutex;
+
+    // In-memory mock RouterOS state
+    let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_port = api_listener.local_addr().unwrap().port();
+    let ftp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ftp_port = ftp_listener.local_addr().unwrap().port();
+
+    type MockRouterState = Arc<Mutex<HashMap<String, Vec<HashMap<String, String>>>>>;
+    let state: MockRouterState = Arc::new(Mutex::new(HashMap::new()));
+    {
+        let mut s = state.lock().await;
+        let mut wlan1 = HashMap::new();
+        wlan1.insert(".id".into(), "*1".into());
+        wlan1.insert("name".into(), "wlan1".into());
+        wlan1.insert("ssid".into(), "Restubunda WiFi".into());
+        wlan1.insert("mode".into(), "ap-bridge".into());
+        s.insert("/interface/wireless".into(), vec![wlan1]);
+        s.insert("/interface/wireless/security-profiles".into(), vec![]);
+        s.insert("/ip/address".into(), vec![]);
+        s.insert("/ip/pool".into(), vec![]);
+        s.insert("/ip/dhcp-server".into(), vec![]);
+        s.insert("/ip/dhcp-server/network".into(), vec![]);
+        s.insert("/ip/hotspot".into(), vec![]);
+        s.insert("/ip/hotspot/profile".into(), vec![]);
+        s.insert("/ip/hotspot/walled-garden/ip".into(), vec![]);
+        s.insert("/ip/dns/static".into(), vec![]);
+        s.insert("/ip/firewall/filter".into(), vec![]);
+    }
+
+    let api_state = state.clone();
+    let api_server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut sock, _) = api_listener.accept().await.unwrap();
+            let st = api_state.clone();
+            tokio::spawn(async move {
+                let mut next_id = 100usize;
+                loop {
+                    let words = match tokio::time::timeout(
+                        Duration::from_secs(5),
+                        read_mock_sentence(&mut sock),
+                    )
+                    .await
+                    {
+                        Ok(w) if !w.is_empty() => w,
+                        _ => break,
+                    };
+                    let cmd = words[0].as_str();
+                    if cmd == "/login" {
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                        continue;
+                    }
+                    if let Some(prefix) = cmd.strip_suffix("/print") {
+                        let rows = st.lock().await.get(prefix).cloned().unwrap_or_default();
+                        for row in rows {
+                            let mut out = vec!["!re".to_string()];
+                            for (k, v) in row {
+                                out.push(format!("={}={}", k, v));
+                            }
+                            let refs: Vec<&str> = out.iter().map(String::as_str).collect();
+                            write_mock_sentence(&mut sock, &refs).await;
+                        }
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                    } else if let Some(prefix) = cmd.strip_suffix("/add") {
+                        // RouterOS 6 rejects =comment= on these paths!
+                        if matches!(
+                            prefix,
+                            "/interface/wireless/security-profiles"
+                                | "/ip/pool"
+                                | "/ip/hotspot/profile"
+                                | "/ip/hotspot"
+                        ) && words.iter().any(|w| w.starts_with("=comment="))
+                        {
+                            write_mock_sentence(
+                                &mut sock,
+                                &["!trap", "=message=unknown parameter comment"],
+                            )
+                            .await;
+                            write_mock_sentence(&mut sock, &["!done"]).await;
+                            continue;
+                        }
+                        next_id += 1;
+                        let mut row = HashMap::new();
+                        row.insert(".id".into(), format!("*{}", next_id));
+                        for w in &words[1..] {
+                            if let Some(rest) = w.strip_prefix('=') {
+                                if let Some((k, v)) = rest.split_once('=') {
+                                    row.insert(k.into(), v.into());
+                                }
+                            }
+                        }
+                        st.lock().await.entry(prefix.into()).or_default().push(row);
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                    } else if let Some(prefix) = cmd.strip_suffix("/set") {
+                        let id = words
+                            .iter()
+                            .find_map(|w| w.strip_prefix("=.id="))
+                            .unwrap_or("");
+                        if let Some(rows) = st.lock().await.get_mut(prefix) {
+                            if let Some(row) = rows
+                                .iter_mut()
+                                .find(|r| r.get(".id").map(String::as_str) == Some(id))
+                            {
+                                for w in &words[1..] {
+                                    if let Some(rest) = w.strip_prefix('=') {
+                                        if let Some((k, v)) = rest.split_once('=') {
+                                            if k != ".id" {
+                                                row.insert(k.into(), v.into());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                    } else if let Some(prefix) = cmd.strip_suffix("/remove") {
+                        let id = words
+                            .iter()
+                            .find_map(|w| w.strip_prefix("=.id="))
+                            .unwrap_or("");
+                        if let Some(rows) = st.lock().await.get_mut(prefix) {
+                            rows.retain(|r| r.get(".id").map(String::as_str) != Some(id));
+                        }
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                    } else {
+                        write_mock_sentence(&mut sock, &["!done"]).await;
+                    }
+                }
+            });
+        }
+    });
+
+    // In-memory mock passive FTP server
+    let ftp_files: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new({
+        let mut m = HashMap::new();
+        m.insert("hotspot/login.html".into(), b"<html>QRIS</html>".to_vec());
+        m
+    }));
+    let ftp_dirs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+    let ftp_files_srv = ftp_files.clone();
+    let ftp_dirs_srv = ftp_dirs.clone();
+    let ftp_server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (sock, _) = ftp_listener.accept().await.unwrap();
+            let files = ftp_files_srv.clone();
+            let dirs = ftp_dirs_srv.clone();
+            tokio::spawn(async move {
+                let (rh, mut wh) = sock.into_split();
+                let mut reader = tokio::io::BufReader::new(rh);
+                wh.write_all(b"220 Mock FTP Ready\r\n").await.unwrap();
+                let mut data_listener: Option<TcpListener> = None;
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let trimmed = line.trim();
+                    let (verb, arg) = trimmed.split_once(' ').unwrap_or((trimmed, ""));
+                    match verb.to_ascii_uppercase().as_str() {
+                        "USER" => wh.write_all(b"331 Password required\r\n").await.unwrap(),
+                        "PASS" => wh.write_all(b"230 Logged in\r\n").await.unwrap(),
+                        "TYPE" => wh.write_all(b"200 Binary mode\r\n").await.unwrap(),
+                        "MKD" => {
+                            dirs.lock().await.push(arg.to_string());
+                            wh.write_all(b"257 Dir created\r\n").await.unwrap();
+                        }
+                        "PASV" => {
+                            let dl = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                            let dp = dl.local_addr().unwrap().port();
+                            let resp = format!(
+                                "227 Entering Passive Mode (127,0,0,1,{},{}).\r\n",
+                                dp >> 8,
+                                dp & 0xff
+                            );
+                            data_listener = Some(dl);
+                            wh.write_all(resp.as_bytes()).await.unwrap();
+                        }
+                        "STOR" => {
+                            let dl = data_listener.take().unwrap();
+                            let (mut ds, _) = dl.accept().await.unwrap();
+                            wh.write_all(b"150 Opening data\r\n").await.unwrap();
+                            let mut buf = Vec::new();
+                            ds.read_to_end(&mut buf).await.unwrap();
+                            files.lock().await.insert(arg.to_string(), buf);
+                            wh.write_all(b"226 Transfer complete\r\n").await.unwrap();
+                        }
+                        "DELE" => {
+                            files.lock().await.remove(arg);
+                            wh.write_all(b"250 Deleted\r\n").await.unwrap();
+                        }
+                        "RMD" => {
+                            dirs.lock().await.retain(|d| d != arg);
+                            wh.write_all(b"250 Removed\r\n").await.unwrap();
+                        }
+                        "QUIT" => {
+                            wh.write_all(b"221 Bye\r\n").await.unwrap();
+                            break;
+                        }
+                        _ => wh.write_all(b"200 OK\r\n").await.unwrap(),
+                    }
+                }
+            });
+        }
+    });
+
+    let svc = MikrotikService::new("Toko Uji".to_string(), 8080);
+    let apply_res = svc
+        .apply_setup(&MikrotikApplyRequest {
+            host: "127.0.0.1".into(),
+            port: Some(api_port),
+            ftp_port: Some(ftp_port),
+            username: "eka".into(),
+            password: "pw".into(),
+            server_ip: "192.168.1.33".into(),
+            server_port: Some(8080),
+            add_walled_garden: true,
+            add_dns_static: true,
+            dns_name: Some("print.lokal".into()),
+            make_dhcp_static: false,
+            setup_mode: "virtual_ap".into(),
+            virtual_ap_master_iface: Some("wlan1".into()),
+            virtual_ap_ssid: Some("PRINT-TOKO".into()),
+            virtual_ap_subnet: Some("192.168.201.0/24".into()),
+            block_internet: true,
+            login_html_mode: "none".into(),
+            hotspot_html_dir: Some("hotspot".into()),
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        apply_res.steps.iter().all(|s| s.status != "failed"),
+        "expected no failed steps, got: {:?}",
+        apply_res.steps
+    );
+
+    // Verify dedicated files uploaded and existing hotspot/login.html untouched!
+    {
+        let files = ftp_files.lock().await;
+        assert_eq!(
+            files.get("hotspot/login.html").map(Vec::as_slice),
+            Some(b"<html>QRIS</html>".as_slice())
+        );
+        assert!(files.contains_key("hotspot-exadrop/login.html"));
+        assert!(files.contains_key("hotspot-exadrop/rlogin.html"));
+    }
+    // Verify RouterOS state created properly
+    {
+        let st = state.lock().await;
+        assert!(st["/interface/wireless"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_IFACE)));
+        assert!(st["/interface/wireless/security-profiles"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_SEC_PROFILE)));
+        assert!(st["/ip/pool"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_POOL)));
+        assert!(st["/ip/dhcp-server"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_DHCP)));
+        assert!(st["/ip/hotspot/profile"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_PROFILE)));
+        assert!(st["/ip/hotspot"]
+            .iter()
+            .any(|r| r.get("name").map(String::as_str) == Some(EXADROP_VAP_HS_SERVER)));
+        let fw = &st["/ip/firewall/filter"];
+        assert_eq!(fw.len(), 2);
+        assert_eq!(fw[0].get("action").map(String::as_str), Some("accept"));
+        assert_eq!(fw[1].get("action").map(String::as_str), Some("drop"));
+        assert!(fw
+            .iter()
+            .all(|r| r.get("comment").map(String::as_str) == Some(EXADROP_VAP_COMMENT)));
+    }
+
+    // Now test 1-click rollback removal
+    let rm_res = svc
+        .remove_virtual_ap(&MikrotikRemoveVirtualApRequest {
+            host: "127.0.0.1".into(),
+            port: Some(api_port),
+            ftp_port: Some(ftp_port),
+            username: "eka".into(),
+            password: "pw".into(),
+            hotspot_html_dir: Some("hotspot".into()),
+        })
+        .await
+        .unwrap();
+    assert!(
+        rm_res.steps.iter().all(|s| s.status != "failed"),
+        "expected no failed removal steps, got: {:?}",
+        rm_res.steps
+    );
+
+    {
+        let st = state.lock().await;
+        // Original wlan1 remains intact!
+        assert_eq!(st["/interface/wireless"].len(), 1);
+        assert_eq!(
+            st["/interface/wireless"][0].get("name").map(String::as_str),
+            Some("wlan1")
+        );
+        assert!(st["/interface/wireless/security-profiles"].is_empty());
+        assert!(st["/ip/address"].is_empty());
+        assert!(st["/ip/pool"].is_empty());
+        assert!(st["/ip/dhcp-server"].is_empty());
+        assert!(st["/ip/dhcp-server/network"].is_empty());
+        assert!(st["/ip/hotspot/profile"].is_empty());
+        assert!(st["/ip/hotspot"].is_empty());
+        assert!(st["/ip/firewall/filter"].is_empty());
+    }
+    {
+        let files = ftp_files.lock().await;
+        assert_eq!(
+            files.get("hotspot/login.html").map(Vec::as_slice),
+            Some(b"<html>QRIS</html>".as_slice())
+        );
+        assert!(!files.contains_key("hotspot-exadrop/login.html"));
+        assert!(!files.contains_key("hotspot-exadrop/rlogin.html"));
+    }
+
+    let _ = api_server.await;
+    let _ = ftp_server.await;
 }

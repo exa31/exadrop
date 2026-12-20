@@ -1,0 +1,52 @@
+[workspace]
+members = [".", "src-tauri"]
+resolver = "2"
+
+[package]
+name = "exadrop"
+version = "0.1.0"
+edition = "2021"
+default-run = "exadrop-server"
+description = "ExaDrop — Offline-first LAN Print & Captive Portal Upload Server (Axum + SQLite)"
+license = "MIT"
+
+[[bin]]
+name = "exadrop-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "migrate"
+path = "src/bin/migrate.rs"
+
+[dependencies]
+# Web Framework & Async Runtime
+axum = { version = "0.7.9", features = ["ws", "macros", "multipart", "form"] }
+tokio = { version = "1.40", features = ["full"] }
+tokio-stream = { version = "0.1.16", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.4.13", features = ["util"] }
+tower-http = { version = "0.5.2", features = ["cors", "trace", "request-id", "util"] }
+futures-util = { version = "0.3.30", default-features = false, features = ["sink", "std"] }
+async-trait = "0.1.83"
+
+# Embedded Database & Migrations
+sqlx = { version = "0.8.6", features = ["runtime-tokio-rustls", "sqlite", "uuid", "chrono", "migrate"] }
+
+# Serialization & Validation
+serde = { version = "1.0.210", features = ["derive"] }
+serde_json = "1.0.128"
+validator = { version = "0.18.1", features = ["derive"] }
+
+# Structured Logging & Tracing
+tracing = "0.1.40"
+tracing-subscriber = { version = "0.3.18", features = ["json", "env-filter"] }
+
+# Utilities
+uuid = { version = "1.10.0", features = ["v4", "serde"] }
+chrono = { version = "0.4.38", features = ["serde"] }
+dotenvy = "0.15.7"
+thiserror = "1.0.64"
+
+[dev-dependencies]
+tokio-test = "0.4.4"
+tempfile = "3"

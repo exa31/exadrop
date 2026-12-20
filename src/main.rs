@@ -1,0 +1,95 @@
+use std::{net::SocketAddr, sync::Arc};
+use tracing::info;
+
+use exadrop::{
+    bind_server_listener, build_app_with_service,
+    config::AppConfig,
+    database::sqlite::{create_sqlite_pool, run_migrations},
+    modules::print_queue::{service::PrintQueueService, storage::StorageManager},
+    pkg::{logging::init_logger, realtime::RealtimeHub},
+    spawn_auto_cleanup_task,
+};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = AppConfig::from_env();
+    init_logger(&config);
+
+    info!(
+        app = %config.app_name,
+        host = %config.host,
+        port = config.port,
+        "Starting ExaDrop LAN print server..."
+    );
+
+    let pool = create_sqlite_pool(&config.database_url).await?;
+    info!(database_url = %config.database_url, "SQLite database initialized");
+
+    run_migrations(&pool).await?;
+    info!("SQLite database migrations executed successfully");
+
+    let (listener, actual_port) = bind_server_listener(&config.host, config.port).await?;
+    config.port = actual_port;
+
+    let hub = Arc::new(RealtimeHub::default());
+    let storage = Arc::new(StorageManager::new(&config.storage_dir)?);
+    info!(storage_dir = %storage.base_dir().display(), "Upload storage initialized");
+
+    let print_queue_service = Arc::new(PrintQueueService::with_default_repo(
+        pool.clone(),
+        storage,
+        hub.clone(),
+        config.clone(),
+    ));
+
+    spawn_auto_cleanup_task(print_queue_service.clone());
+
+    let (_local_ip, local_url) = print_queue_service.resolve_public_endpoint();
+    let app = build_app_with_service(config, pool, hub, print_queue_service);
+
+    info!(
+        bind_addr = %listener.local_addr()?,
+        customer_url = %format!("{}/", local_url),
+        dashboard_url = %format!("{}/dashboard", local_url),
+        "ExaDrop is ready"
+    );
+
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+
+    info!("ExaDrop shutdown completed cleanly");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install signal handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {
+            tracing::info!("Received Ctrl+C signal, shutting down...");
+        },
+        _ = terminate => {
+            tracing::info!("Received terminate signal, shutting down...");
+        },
+    }
+}

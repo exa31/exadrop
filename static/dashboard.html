@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ExaDrop — Dashboard Kasir</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/assets/css/common.css">
+  <link rel="stylesheet" href="/assets/css/dashboard.css">
+</head>
+<body>
+  <header class="dash-header">
+    <div class="dash-header-inner">
+      <div class="brand-group">
+        <img src="/assets/logo.svg" alt="ExaDrop" width="42" height="42" style="border-radius:10px;flex:0 0 auto;">
+        <div>
+          <h1 class="brand-title" id="dash-shop-name">ExaDrop — Kasir</h1>
+          <div class="brand-meta">
+            <span class="lan-url-pill" id="lan-url-pill">http://localhost:8080</span>
+            <span class="sse-pill" id="sse-status-pill" role="status" aria-live="polite">
+              <span class="sse-dot" aria-hidden="true"></span>
+              <span id="sse-status-text">Menghubungkan...</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm sound-toggle" id="sound-toggle-btn" aria-pressed="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <span id="sound-toggle-label">Suara: Aktif</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="test-sound-btn">Tes Suara</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="mikrotik-btn">Panduan MikroTik</button>
+        <a href="/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Halaman Upload</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="dash-main">
+    <section class="stats-grid" aria-label="Ringkasan Antrian">
+      <div class="stat-card stat-card--pending">
+        <div class="stat-label">Menunggu</div>
+        <div class="stat-value" id="stat-pending">0</div>
+        <div class="stat-sub">Antrian baru masuk</div>
+      </div>
+      <div class="stat-card stat-card--printing">
+        <div class="stat-label">Sedang Diproses</div>
+        <div class="stat-value" id="stat-printing">0</div>
+        <div class="stat-sub">Sedang dicetak kasir</div>
+      </div>
+      <div class="stat-card stat-card--completed">
+        <div class="stat-label">Selesai</div>
+        <div class="stat-value" id="stat-completed">0</div>
+        <div class="stat-sub">Siap dibersihkan</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Storage</div>
+        <div class="stat-value" id="stat-storage">0 B</div>
+        <div class="stat-sub" id="stat-files">0 file tersimpan</div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div class="filter-tabs" role="group" aria-label="Filter status antrian">
+        <button type="button" class="tab-btn" data-status="all" aria-pressed="true">
+          Semua <span class="tab-count" id="count-all">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-status="pending" aria-pressed="false">
+          Menunggu <span class="tab-count" id="count-pending">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-status="printing" aria-pressed="false">
+          Diproses <span class="tab-count" id="count-printing">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-status="completed" aria-pressed="false">
+          Selesai <span class="tab-count" id="count-completed">0</span>
+        </button>
+      </div>
+
+      <search class="search-group">
+        <label for="queue-search" class="visually-hidden">Cari antrian atau nama file</label>
+        <input type="search" id="queue-search" placeholder="Cari nama, #04, atau nama file...">
+        <button type="button" class="btn btn-secondary btn-sm" id="refresh-btn">Muat Ulang</button>
+      </search>
+    </div>
+
+    <div class="cleanup-hint">
+      <span id="auto-cleanup-info">Auto-hapus file lama aktif.</span>
+      <div class="cleanup-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="cleanup-completed-btn">Bersihkan File Selesai</button>
+        <button type="button" class="btn btn-danger-outline btn-sm" id="cleanup-old-btn">Hapus File Lama</button>
+      </div>
+    </div>
+
+    <section class="queue-list" id="queue-list" aria-label="Daftar Antrian Print"></section>
+  </main>
+
+  <!-- Preview Modal Dialog -->
+  <dialog id="preview-dialog" class="preview-dialog" closedby="any" aria-labelledby="preview-title">
+    <div class="dialog-header">
+      <h1 id="preview-title">Preview File</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="preview-close-btn">Tutup</button>
+    </div>
+    <div class="dialog-body">
+      <div class="preview-stage" id="preview-stage"></div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary btn-sm" id="preview-print-btn">Cetak</button>
+      <a class="btn btn-secondary btn-sm" id="preview-newtab-link" href="#" target="_blank" rel="noopener">Buka Tab Baru</a>
+      <a class="btn btn-primary btn-sm" id="preview-download-link" href="#" download>Download</a>
+    </div>
+  </dialog>
+
+  <!-- Confirm Modal Dialog -->
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-header">
+      <h1 id="confirm-title">Konfirmasi</h1>
+    </div>
+    <div class="dialog-body">
+      <p id="confirm-message" style="margin:0;font-size:0.95rem;color:#334155;"></p>
+    </div>
+    <form method="dialog" class="dialog-footer">
+      <button value="cancel" class="btn btn-secondary btn-sm" autofocus>Batal</button>
+      <button value="confirm" class="btn btn-danger btn-sm" id="confirm-ok-btn">Ya, Lanjutkan</button>
+    </form>
+  </dialog>
+
+  <!-- MikroTik Guide Modal Dialog -->
+  <dialog id="mikrotik-dialog" class="guide-dialog" closedby="any" aria-labelledby="mikrotik-title">
+    <div class="dialog-header">
+      <h1 id="mikrotik-title">Panduan Integrasi MikroTik Hotspot</h1>
+      <button type="button" class="btn btn-ghost btn-sm" id="mikrotik-close-btn">Tutup</button>
+    </div>
+    <div class="dialog-body">
+      <div class="guide-step">
+        <h2>1. IP Lokal Server Print</h2>
+        <p>Pastikan PC kasir memakai IP statis (atau DHCP Static Lease di MikroTik):</p>
+        <code class="lan-url-pill" id="guide-server-url" style="font-size:0.9rem;padding:0.3rem 0.6rem;">http://...</code>
+      </div>
+
+      <div class="guide-step">
+        <h2>2. Tambahkan ke Walled Garden IP (Winbox Terminal)</h2>
+        <p>Agar pelanggan bisa membuka halaman upload tanpa login/internet:</p>
+        <pre class="code-block" id="guide-walled-garden"></pre>
+        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-walled-garden">Salin Perintah</button>
+      </div>
+
+      <div class="guide-step">
+        <h2>3. Alias Domain Lokal (Opsional)</h2>
+        <p>Memudahkan pelanggan mengetik alamat singkat di browser:</p>
+        <pre class="code-block" id="guide-dns-static"></pre>
+        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-dns-static">Salin Perintah</button>
+      </div>
+
+      <div class="guide-step" style="margin-bottom:0;">
+        <h2>4. Ganti <code>hotspot/login.html</code> di MikroTik</h2>
+        <p>Upload isi berikut ke folder <code>hotspot/login.html</code> pada menu Files Winbox agar otomatis diarahkan ke halaman upload:</p>
+        <pre class="code-block" id="guide-login-html"></pre>
+        <button type="button" class="btn btn-secondary btn-sm copy-inline-btn" data-copy-target="guide-login-html">Salin HTML</button>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-primary btn-sm" id="mikrotik-done-btn">Selesai</button>
+    </div>
+  </dialog>
+
+  <!-- Toast Notification Region -->
+  <div role="region" aria-label="Notifikasi" class="toast-region" id="toast-region"></div>
+  <p class="inclusively-hidden">Pengumuman layar</p>
+  <div id="live-announcer" class="inclusively-hidden" aria-live="assertive"></div>
+
+  <script src="/assets/js/dashboard.js"></script>
+</body>
+</html>

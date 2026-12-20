@@ -1,0 +1,21 @@
+# Rust / Tauri build artifacts
+/target
+/src-tauri/target
+/src-tauri/gen
+
+# Environment
+.env
+.env.local
+
+# Local SQLite database, uploaded files & logs
+/data
+/storage
+/logs
+*.db
+*.db-shm
+*.db-wal
+
+# OS / Editors
+.DS_Store
+.idea/
+.vscode/

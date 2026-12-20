@@ -1,0 +1,826 @@
+(function () {
+  "use strict";
+
+  const STORAGE_KEY_SOUND = "print_portal_sound_enabled";
+
+  let jobs = [];
+  let stats = {
+    pending_count: 0,
+    printing_count: 0,
+    completed_count: 0,
+    today_jobs_count: 0,
+    total_files_count: 0,
+    total_size_bytes: 0,
+  };
+  let appConfig = {
+    shop_name: "ExaDrop Print Center",
+    local_url: window.location.origin,
+    auto_cleanup_enabled: true,
+    auto_cleanup_hours: 24,
+  };
+  let activeFilter = "all";
+  let searchQuery = "";
+  let soundEnabled = localStorage.getItem(STORAGE_KEY_SOUND) !== "false";
+  let audioCtx = null;
+  let eventSource = null;
+  let highlightedIds = new Set();
+  let lastTriggerEl = null;
+
+  const shopNameEl = document.getElementById("dash-shop-name");
+  const lanUrlPill = document.getElementById("lan-url-pill");
+  const ssePill = document.getElementById("sse-status-pill");
+  const sseText = document.getElementById("sse-status-text");
+  const soundToggleBtn = document.getElementById("sound-toggle-btn");
+  const soundToggleLabel = document.getElementById("sound-toggle-label");
+  const testSoundBtn = document.getElementById("test-sound-btn");
+  const mikrotikBtn = document.getElementById("mikrotik-btn");
+
+  const statPending = document.getElementById("stat-pending");
+  const statPrinting = document.getElementById("stat-printing");
+  const statCompleted = document.getElementById("stat-completed");
+  const statStorage = document.getElementById("stat-storage");
+  const statFiles = document.getElementById("stat-files");
+
+  const countAll = document.getElementById("count-all");
+  const countPending = document.getElementById("count-pending");
+  const countPrinting = document.getElementById("count-printing");
+  const countCompleted = document.getElementById("count-completed");
+
+  const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+  const searchInput = document.getElementById("queue-search");
+  const refreshBtn = document.getElementById("refresh-btn");
+  const cleanupHintEl = document.getElementById("auto-cleanup-info");
+  const cleanupCompletedBtn = document.getElementById("cleanup-completed-btn");
+  const cleanupOldBtn = document.getElementById("cleanup-old-btn");
+  const queueListEl = document.getElementById("queue-list");
+
+  const previewDialog = document.getElementById("preview-dialog");
+  const previewTitle = document.getElementById("preview-title");
+  const previewStage = document.getElementById("preview-stage");
+  const previewCloseBtn = document.getElementById("preview-close-btn");
+  const previewPrintBtn = document.getElementById("preview-print-btn");
+  const previewNewtabLink = document.getElementById("preview-newtab-link");
+  const previewDownloadLink = document.getElementById("preview-download-link");
+
+  const confirmDialog = document.getElementById("confirm-dialog");
+  const confirmTitle = document.getElementById("confirm-title");
+  const confirmMessage = document.getElementById("confirm-message");
+  const confirmOkBtn = document.getElementById("confirm-ok-btn");
+
+  const mikrotikDialog = document.getElementById("mikrotik-dialog");
+  const mikrotikCloseBtn = document.getElementById("mikrotik-close-btn");
+  const mikrotikDoneBtn = document.getElementById("mikrotik-done-btn");
+  const guideServerUrl = document.getElementById("guide-server-url");
+  const guideWalledGarden = document.getElementById("guide-walled-garden");
+  const guideDnsStatic = document.getElementById("guide-dns-static");
+  const guideLoginHtml = document.getElementById("guide-login-html");
+
+  const toastRegion = document.getElementById("toast-region");
+  const liveAnnouncer = document.getElementById("live-announcer");
+
+  // Safari fallback for <dialog closedby="any">
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const outside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => {
+        pressedOutside = outside(e, dialog);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e, dialog)) dialog.close();
+      });
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    const val = bytes / Math.pow(1024, i);
+    return (i === 0 ? val.toFixed(0) : val.toFixed(val >= 10 ? 1 : 2)) + " " + units[i];
+  }
+
+  function formatTime(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "-";
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    let rel = "baru saja";
+    if (diffSec >= 86400) rel = Math.floor(diffSec / 86400) + " hari lalu";
+    else if (diffSec >= 3600) rel = Math.floor(diffSec / 3600) + " jam lalu";
+    else if (diffSec >= 60) rel = Math.floor(diffSec / 60) + " mnt lalu";
+    return hh + ":" + mm + ":" + ss + " • " + rel;
+  }
+
+  function statusLabel(status) {
+    if (status === "pending") return "Menunggu";
+    if (status === "printing") return "Diproses";
+    if (status === "completed") return "Selesai";
+    return status;
+  }
+
+  function categoryBadgeText(cat) {
+    switch (cat) {
+      case "image": return "IMG";
+      case "pdf": return "PDF";
+      case "word": return "DOC";
+      case "excel": return "XLS";
+      case "powerpoint": return "PPT";
+      case "document": return "TXT";
+      default: return "FILE";
+    }
+  }
+
+  // Web Audio synthesized two-tone ding-dong (100% offline, zero audio files needed)
+  function ensureAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playDing(force) {
+    if (!force && !soundEnabled) return;
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 880, start: 0, dur: 0.16, peak: 0.2 },
+      { freq: 1174.66, start: 0.13, dur: 0.28, peak: 0.24 },
+    ];
+
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      gain.gain.setValueAtTime(0.0001, now + n.start);
+      gain.gain.exponentialRampToValueAtTime(n.peak, now + n.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.dur + 0.02);
+    }
+  }
+
+  function updateSoundUI() {
+    soundToggleBtn.setAttribute("aria-pressed", String(soundEnabled));
+    soundToggleLabel.textContent = soundEnabled ? "Suara: Aktif" : "Suara: Mati";
+  }
+
+  function announce(text) {
+    if (typeof document.ariaNotify === "function") {
+      document.ariaNotify(text);
+    } else if (liveAnnouncer) {
+      liveAnnouncer.textContent = "";
+      window.setTimeout(() => {
+        liveAnnouncer.textContent = text;
+      }, 30);
+    }
+  }
+
+  function anyModalOpen() {
+    return previewDialog.open || confirmDialog.open || mikrotikDialog.open;
+  }
+
+  function showToast(title, message, variant) {
+    // Do not display background toasts while a modal dialog is open
+    if (anyModalOpen()) return;
+
+    const toast = document.createElement("div");
+    toast.className = "toast-item toast-" + (variant || "info");
+    toast.setAttribute("popover", "manual");
+
+    const textWrap = document.createElement("div");
+    textWrap.className = "toast-text";
+    const strong = document.createElement("span");
+    strong.className = "toast-title";
+    strong.textContent = title;
+    textWrap.appendChild(strong);
+    if (message) {
+      const span = document.createElement("span");
+      span.textContent = message;
+      textWrap.appendChild(span);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "toast-close";
+    closeBtn.setAttribute("aria-label", "Tutup notifikasi");
+    closeBtn.textContent = "✕";
+
+    const dismiss = () => {
+      const hadFocus = toast.contains(document.activeElement);
+      const nextToast = toast.nextElementSibling || toast.previousElementSibling;
+      try {
+        if (typeof toast.hidePopover === "function") toast.hidePopover();
+      } catch {
+        // Ignore if already hidden
+      }
+      toast.classList.remove("is-open");
+      toast.remove();
+      if (hadFocus) {
+        if (nextToast) {
+          const btn = nextToast.querySelector("button");
+          if (btn) btn.focus();
+        } else if (lastTriggerEl && document.contains(lastTriggerEl)) {
+          lastTriggerEl.focus();
+        }
+      }
+    };
+
+    closeBtn.addEventListener("click", dismiss);
+
+    toast.appendChild(textWrap);
+    toast.appendChild(closeBtn);
+    toastRegion.appendChild(toast);
+
+    if (typeof toast.showPopover === "function") {
+      try {
+        toast.showPopover();
+      } catch {
+        toast.classList.add("is-open");
+      }
+    } else {
+      toast.classList.add("is-open");
+    }
+
+    announce(title + (message ? ". " + message : ""));
+
+    let timer = null;
+    const scheduleClose = () => {
+      timer = window.setTimeout(() => {
+        if (toast.contains(document.activeElement)) {
+          scheduleClose();
+          return;
+        }
+        dismiss();
+      }, 5000);
+    };
+    scheduleClose();
+
+    toast.addEventListener("focusin", () => {
+      if (timer) window.clearTimeout(timer);
+    });
+    toast.addEventListener("focusout", () => {
+      if (!toast.contains(document.activeElement)) scheduleClose();
+    });
+  }
+
+  function showConfirm(title, message, okLabel) {
+    lastTriggerEl = document.activeElement;
+    confirmTitle.textContent = title;
+    confirmMessage.textContent = message;
+    confirmOkBtn.textContent = okLabel || "Ya, Lanjutkan";
+    confirmDialog.returnValue = "";
+    confirmDialog.showModal();
+
+    return new Promise((resolve) => {
+      const onClose = () => {
+        const accepted = confirmDialog.returnValue === "confirm";
+        confirmDialog.returnValue = "";
+        confirmDialog.removeEventListener("close", onClose);
+        resolve(accepted);
+      };
+      confirmDialog.addEventListener("close", onClose);
+    });
+  }
+
+  async function apiJson(url, options) {
+    const res = await fetch(url, options);
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    if (!res.ok) {
+      throw new Error((body && body.message) || "Permintaan gagal (" + res.status + ")");
+    }
+    return body;
+  }
+
+  async function loadConfig() {
+    try {
+      const body = await apiJson("/api/v1/print-queue/config");
+      if (body && body.data) {
+        appConfig = body.data;
+        shopNameEl.textContent = appConfig.shop_name + " — Kasir";
+        lanUrlPill.textContent = appConfig.local_url;
+        cleanupHintEl.textContent = appConfig.auto_cleanup_enabled
+          ? "Auto-hapus aktif: file selesai lebih dari " + appConfig.auto_cleanup_hours + " jam dibersihkan otomatis."
+          : "Auto-hapus nonaktif. Gunakan tombol di kanan untuk menjaga kapasitas storage PC.";
+      }
+    } catch {
+      // Keep default text
+    }
+  }
+
+  async function loadQueue() {
+    try {
+      const params = new URLSearchParams();
+      if (activeFilter && activeFilter !== "all") params.set("status", activeFilter);
+      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      const body = await apiJson("/api/v1/print-queue/jobs?" + params.toString());
+      if (body && body.data) {
+        jobs = Array.isArray(body.data.jobs) ? body.data.jobs : [];
+        stats = body.data.stats || stats;
+        renderStats();
+        renderQueue();
+      }
+    } catch (err) {
+      showToast("Gagal memuat antrian", err.message, "error");
+    }
+  }
+
+  function renderStats() {
+    const totalAll =
+      (stats.pending_count || 0) + (stats.printing_count || 0) + (stats.completed_count || 0);
+    statPending.textContent = String(stats.pending_count || 0);
+    statPrinting.textContent = String(stats.printing_count || 0);
+    statCompleted.textContent = String(stats.completed_count || 0);
+    statStorage.textContent = formatBytes(stats.total_size_bytes || 0);
+    statFiles.textContent = (stats.total_files_count || 0) + " file tersimpan";
+
+    countAll.textContent = String(totalAll);
+    countPending.textContent = String(stats.pending_count || 0);
+    countPrinting.textContent = String(stats.printing_count || 0);
+    countCompleted.textContent = String(stats.completed_count || 0);
+  }
+
+  function renderQueue() {
+    queueListEl.textContent = "";
+
+    if (jobs.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      const h2 = document.createElement("h2");
+      h2.textContent = "Belum ada antrian print";
+      const p = document.createElement("p");
+      p.textContent =
+        "File yang dikirim pelanggan lewat Wi-Fi akan otomatis muncul di sini secara realtime.";
+      empty.appendChild(h2);
+      empty.appendChild(p);
+      queueListEl.appendChild(empty);
+      return;
+    }
+
+    for (const job of jobs) {
+      const card = document.createElement("article");
+      card.className =
+        "job-card status-" +
+        job.status +
+        (highlightedIds.has(job.id) ? " is-new" : "");
+
+      // Card Header
+      const head = document.createElement("div");
+      head.className = "job-head";
+
+      const identity = document.createElement("div");
+      identity.className = "job-identity";
+
+      const codeEl = document.createElement("div");
+      codeEl.className = "job-code";
+      codeEl.textContent = job.queue_code;
+      identity.appendChild(codeEl);
+
+      const info = document.createElement("div");
+      info.className = "job-info";
+
+      const customerLine = document.createElement("div");
+      customerLine.className = "job-customer";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = job.customer_name && job.customer_name.trim() ? job.customer_name : "Tanpa Nama";
+      customerLine.appendChild(nameSpan);
+
+      const badge = document.createElement("span");
+      badge.className = "status-badge status-badge--" + job.status;
+      badge.textContent = statusLabel(job.status);
+      customerLine.appendChild(badge);
+      info.appendChild(customerLine);
+
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      meta.textContent =
+        formatTime(job.created_at) +
+        " • " +
+        job.total_files +
+        " file • " +
+        formatBytes(job.total_size_bytes) +
+        (job.client_ip ? " • IP " + job.client_ip : "");
+      info.appendChild(meta);
+
+      identity.appendChild(info);
+      head.appendChild(identity);
+
+      const actions = document.createElement("div");
+      actions.className = "job-actions";
+
+      const openFolderBtn = document.createElement("button");
+      openFolderBtn.type = "button";
+      openFolderBtn.className = "btn btn-secondary btn-sm";
+      openFolderBtn.textContent = "Buka Folder";
+      openFolderBtn.addEventListener("click", () => handleOpenFolder(job.id, job.queue_code));
+      actions.appendChild(openFolderBtn);
+
+      if (job.status === "pending") {
+        const procBtn = document.createElement("button");
+        procBtn.type = "button";
+        procBtn.className = "btn btn-primary btn-sm";
+        procBtn.textContent = "Proses";
+        procBtn.addEventListener("click", () => handleStatusChange(job.id, "printing", job.queue_code));
+        actions.appendChild(procBtn);
+      }
+
+      if (job.status !== "completed") {
+        const doneBtn = document.createElement("button");
+        doneBtn.type = "button";
+        doneBtn.className = "btn btn-success btn-sm";
+        doneBtn.textContent = "Tandai Selesai";
+        doneBtn.addEventListener("click", () => handleStatusChange(job.id, "completed", job.queue_code));
+        actions.appendChild(doneBtn);
+      } else {
+        const reopenBtn = document.createElement("button");
+        reopenBtn.type = "button";
+        reopenBtn.className = "btn btn-secondary btn-sm";
+        reopenBtn.textContent = "Buka Lagi";
+        reopenBtn.addEventListener("click", () => handleStatusChange(job.id, "pending", job.queue_code));
+        actions.appendChild(reopenBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-danger-outline btn-sm";
+      delBtn.textContent = "Hapus";
+      delBtn.addEventListener("click", () => handleDeleteJob(job.id, job.queue_code));
+      actions.appendChild(delBtn);
+
+      head.appendChild(actions);
+      card.appendChild(head);
+
+      // File Table
+      const tableWrap = document.createElement("div");
+      tableWrap.className = "file-table-wrap";
+      const table = document.createElement("table");
+      table.className = "file-table";
+      const tbody = document.createElement("tbody");
+
+      for (const file of job.files || []) {
+        const tr = document.createElement("tr");
+
+        const tdMain = document.createElement("td");
+        const mainFlex = document.createElement("div");
+        mainFlex.className = "file-cell-main";
+
+        const chip = document.createElement("span");
+        chip.className = "file-type-chip file-type-chip--" + file.file_category;
+        chip.textContent = categoryBadgeText(file.file_category);
+        mainFlex.appendChild(chip);
+
+        const title = document.createElement("span");
+        title.className = "file-title";
+        title.textContent = file.original_name;
+        mainFlex.appendChild(title);
+
+        tdMain.appendChild(mainFlex);
+        tr.appendChild(tdMain);
+
+        const tdSize = document.createElement("td");
+        tdSize.className = "file-cell-size";
+        tdSize.textContent = formatBytes(file.size_bytes);
+        tr.appendChild(tdSize);
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "file-cell-actions";
+        const rowAct = document.createElement("div");
+        rowAct.className = "file-actions-row";
+
+        if (file.is_previewable) {
+          const prevBtn = document.createElement("button");
+          prevBtn.type = "button";
+          prevBtn.className = "btn btn-primary btn-sm";
+          prevBtn.textContent = "Preview";
+          prevBtn.addEventListener("click", () => openPreview(file));
+          rowAct.appendChild(prevBtn);
+        }
+
+        const dlLink = document.createElement("a");
+        dlLink.className = "btn btn-secondary btn-sm";
+        dlLink.href = file.download_url;
+        dlLink.setAttribute("download", file.original_name);
+        dlLink.textContent = "Download";
+        rowAct.appendChild(dlLink);
+
+        const revealBtn = document.createElement("button");
+        revealBtn.type = "button";
+        revealBtn.className = "btn btn-ghost btn-sm";
+        revealBtn.textContent = "Explorer";
+        revealBtn.addEventListener("click", () => handleRevealFile(file.id, file.original_name));
+        rowAct.appendChild(revealBtn);
+
+        tdAct.appendChild(rowAct);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      }
+
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      card.appendChild(tableWrap);
+      queueListEl.appendChild(card);
+    }
+  }
+
+  async function handleStatusChange(jobId, newStatus, queueCode) {
+    try {
+      await apiJson("/api/v1/print-queue/jobs/" + jobId + "/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      showToast("Status diperbarui", "Antrian " + queueCode + " → " + statusLabel(newStatus), "success");
+      await loadQueue();
+    } catch (err) {
+      showToast("Gagal memperbarui status", err.message, "error");
+    }
+  }
+
+  async function handleDeleteJob(jobId, queueCode) {
+    const ok = await showConfirm(
+      "Hapus antrian " + queueCode + "?",
+      "Semua file di dalam antrian ini akan dihapus permanen dari PC kasir.",
+      "Hapus Permanen"
+    );
+    if (!ok) return;
+
+    try {
+      await apiJson("/api/v1/print-queue/jobs/" + jobId, { method: "DELETE" });
+      showToast("Antrian dihapus", "Antrian " + queueCode + " telah dibersihkan.", "success");
+      await loadQueue();
+    } catch (err) {
+      showToast("Gagal menghapus antrian", err.message, "error");
+    }
+  }
+
+  async function handleOpenFolder(jobId, queueCode) {
+    try {
+      await apiJson("/api/v1/print-queue/jobs/" + jobId + "/open-folder", { method: "POST" });
+      showToast("Folder dibuka", "Membuka folder antrian " + queueCode + " di Explorer/Finder.", "info");
+    } catch (err) {
+      showToast("Gagal membuka folder", err.message, "error");
+    }
+  }
+
+  async function handleRevealFile(fileId, fileName) {
+    try {
+      await apiJson("/api/v1/print-queue/files/" + fileId + "/reveal", { method: "POST" });
+      showToast("File ditampilkan", fileName, "info");
+    } catch (err) {
+      showToast("Gagal membuka Explorer", err.message, "error");
+    }
+  }
+
+  function openPreview(file) {
+    lastTriggerEl = document.activeElement;
+    previewTitle.textContent = file.original_name;
+    previewStage.textContent = "";
+    previewNewtabLink.href = file.preview_url;
+    previewDownloadLink.href = file.download_url;
+    previewDownloadLink.setAttribute("download", file.original_name);
+
+    const isImage = file.mime_type && file.mime_type.startsWith("image/");
+    if (isImage) {
+      const img = document.createElement("img");
+      img.src = file.preview_url;
+      img.alt = file.original_name;
+      previewStage.appendChild(img);
+    } else {
+      const frame = document.createElement("iframe");
+      frame.src = file.preview_url;
+      frame.title = file.original_name;
+      previewStage.appendChild(frame);
+    }
+
+    previewPrintBtn.onclick = () => {
+      const win = window.open(file.preview_url, "_blank", "noopener");
+      if (win) {
+        win.addEventListener("load", () => {
+          try {
+            win.print();
+          } catch {
+            // User can print directly from opened tab
+          }
+        });
+      }
+    };
+
+    previewDialog.showModal();
+  }
+
+  previewCloseBtn.addEventListener("click", () => previewDialog.close());
+  previewDialog.addEventListener("close", () => {
+    previewStage.textContent = "";
+  });
+
+  async function openMikrotikGuide() {
+    lastTriggerEl = document.activeElement;
+    try {
+      const body = await apiJson("/api/v1/print-queue/mikrotik-guide");
+      if (body && body.data) {
+        guideServerUrl.textContent = body.data.local_url;
+        guideWalledGarden.textContent = body.data.walled_garden_cmd;
+        guideDnsStatic.textContent = body.data.dns_static_cmd;
+        guideLoginHtml.textContent = body.data.login_html;
+      }
+      mikrotikDialog.showModal();
+    } catch (err) {
+      showToast("Gagal memuat panduan", err.message, "error");
+    }
+  }
+
+  mikrotikBtn.addEventListener("click", openMikrotikGuide);
+  mikrotikCloseBtn.addEventListener("click", () => mikrotikDialog.close());
+  mikrotikDoneBtn.addEventListener("click", () => mikrotikDialog.close());
+
+  for (const btn of document.querySelectorAll("[data-copy-target]")) {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-copy-target");
+      const target = document.getElementById(id);
+      if (!target) return;
+      const text = target.textContent || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          const orig = btn.textContent;
+          btn.textContent = "Tersalin!";
+          window.setTimeout(() => {
+            btn.textContent = orig;
+          }, 1500);
+        });
+      }
+    });
+  }
+
+  soundToggleBtn.addEventListener("click", () => {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem(STORAGE_KEY_SOUND, String(soundEnabled));
+    updateSoundUI();
+    if (soundEnabled) playDing(true);
+  });
+
+  testSoundBtn.addEventListener("click", () => {
+    playDing(true);
+    showToast("Tes suara", "Suara notifikasi berfungsi normal.", "info");
+  });
+
+  for (const tab of tabBtns) {
+    tab.addEventListener("click", () => {
+      activeFilter = tab.getAttribute("data-status") || "all";
+      for (const t of tabBtns) {
+        t.setAttribute("aria-pressed", String(t === tab));
+      }
+      loadQueue();
+    });
+  }
+
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    searchQuery = searchInput.value;
+    if (searchTimer) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => loadQueue(), 220);
+  });
+
+  refreshBtn.addEventListener("click", () => loadQueue());
+
+  cleanupCompletedBtn.addEventListener("click", async () => {
+    const ok = await showConfirm(
+      "Bersihkan semua file selesai?",
+      "Semua antrian berstatus Selesai beserta file fisiknya akan dihapus permanen dari PC kasir.",
+      "Bersihkan Sekarang"
+    );
+    if (!ok) return;
+
+    try {
+      const body = await apiJson("/api/v1/print-queue/cleanup/completed", { method: "POST" });
+      const d = body && body.data ? body.data : { deleted_jobs: 0, deleted_files: 0, freed_bytes: 0 };
+      showToast(
+        "Pembersihan selesai",
+        d.deleted_jobs + " antrian (" + formatBytes(d.freed_bytes) + ") dihapus.",
+        "success"
+      );
+      await loadQueue();
+    } catch (err) {
+      showToast("Gagal membersihkan file", err.message, "error");
+    }
+  });
+
+  cleanupOldBtn.addEventListener("click", async () => {
+    const hrs = appConfig.auto_cleanup_hours || 24;
+    const ok = await showConfirm(
+      "Hapus file lama (> " + hrs + " jam)?",
+      "Semua file selesai yang usianya lebih dari " + hrs + " jam akan dihapus permanen.",
+      "Hapus File Lama"
+    );
+    if (!ok) return;
+
+    try {
+      const body = await apiJson("/api/v1/print-queue/cleanup/old", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hours: hrs, include_pending: false }),
+      });
+      const d = body && body.data ? body.data : { deleted_jobs: 0, deleted_files: 0, freed_bytes: 0 };
+      showToast(
+        "File lama dibersihkan",
+        d.deleted_jobs + " antrian (" + formatBytes(d.freed_bytes) + ") dihapus.",
+        "success"
+      );
+      await loadQueue();
+    } catch (err) {
+      showToast("Gagal menghapus file lama", err.message, "error");
+    }
+  });
+
+  function setSseStatus(online, label) {
+    ssePill.classList.toggle("is-online", online);
+    ssePill.classList.toggle("is-offline", !online);
+    sseText.textContent = label;
+  }
+
+  function connectSse() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+
+    setSseStatus(false, "Menghubungkan...");
+    eventSource = new EventSource("/api/v1/realtime/sse");
+
+    eventSource.onopen = () => {
+      setSseStatus(true, "Terhubung Realtime");
+    };
+
+    eventSource.onmessage = (evt) => {
+      let data = null;
+      try {
+        data = JSON.parse(evt.data);
+      } catch {
+        return;
+      }
+      if (!data || !data.event) return;
+
+      if (data.event === "job_created" && data.payload && data.payload.job) {
+        const job = data.payload.job;
+        highlightedIds.add(job.id);
+        window.setTimeout(() => highlightedIds.delete(job.id), 3000);
+        playDing(false);
+        const sender = job.customer_name && job.customer_name.trim() ? job.customer_name : "Tanpa Nama";
+        showToast(
+          "File Baru Masuk: " + job.queue_code,
+          sender + " (" + job.total_files + " file • " + formatBytes(job.total_size_bytes) + ")",
+          "info"
+        );
+        loadQueue();
+      } else if (
+        data.event === "job_updated" ||
+        data.event === "job_deleted" ||
+        data.event === "cleanup_completed"
+      ) {
+        loadQueue();
+      }
+    };
+
+    eventSource.onerror = () => {
+      setSseStatus(false, "Menyambungkan ulang...");
+    };
+  }
+
+  // Periodically refresh relative timestamps without losing state
+  window.setInterval(() => {
+    if (!anyModalOpen() && jobs.length > 0) {
+      renderQueue();
+    }
+  }, 30000);
+
+  // Unlock AudioContext on first user gesture anywhere on page
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      ensureAudioContext();
+    },
+    { once: true }
+  );
+
+  updateSoundUI();
+  loadConfig();
+  loadQueue();
+  connectSse();
+})();

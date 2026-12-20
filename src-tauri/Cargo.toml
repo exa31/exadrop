@@ -1,0 +1,22 @@
+[package]
+name = "exadrop-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "ExaDrop — Desktop App for Offline-first LAN Print & Captive Portal Upload"
+license = "MIT"
+
+[lib]
+name = "exadrop_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+exadrop = { path = ".." }
+axum = "0.7.9"
+tauri = { version = "2", features = [] }
+tokio = { version = "1.40", features = ["full"] }
+tracing = "0.1.40"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

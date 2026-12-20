@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ExaDrop — Kirim File Print</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/assets/css/common.css">
+  <link rel="stylesheet" href="/assets/css/customer.css">
+</head>
+<body>
+  <main class="page-shell">
+    <header class="shop-header">
+      <img src="/assets/logo.svg" alt="ExaDrop" width="48" height="48" style="border-radius:12px;flex:0 0 auto;">
+      <div>
+        <h1 class="shop-title" id="shop-name">ExaDrop Print Center</h1>
+        <p class="shop-subtitle">Kirim file langsung ke PC kasir, tanpa login &amp; tanpa kuota.</p>
+        <span class="offline-badge">
+          <span class="offline-dot" aria-hidden="true"></span>
+          Jaringan Lokal Offline Siap
+        </span>
+      </div>
+    </header>
+
+    <details class="fallback-banner">
+      <summary>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        Tombol pilih file tidak merespons? Ketuk di sini
+      </summary>
+      <div class="fallback-content">
+        <p>Beberapa layar login Wi-Fi membatasi pemilihan file. Buka <strong>Chrome / Safari</strong> lalu ketik alamat lokal toko:</p>
+        <div class="fallback-url-row">
+          <code class="fallback-url-code" id="fallback-url">http://...</code>
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-url-btn">Salin Alamat</button>
+          <a class="btn btn-primary btn-sm" id="open-browser-link" href="/" target="_blank" rel="noopener">Buka di Browser</a>
+        </div>
+        <p id="copy-status" class="field-hint" role="status" aria-live="polite" style="margin-top:0.35rem;"></p>
+      </div>
+    </details>
+
+    <section class="card" id="upload-card">
+      <form id="upload-form" method="POST" action="/api/v1/print-queue/uploads" enctype="multipart/form-data">
+        <div class="field">
+          <label for="customer-name">Nama / Keterangan <span style="font-weight:400;color:#64748b;">(Opsional)</span></label>
+          <input
+            type="text"
+            id="customer-name"
+            name="customer_name"
+            maxlength="150"
+            placeholder="Misal: Budi - 2 lembar warna"
+            autocomplete="name"
+            enterkeyhint="done"
+            aria-describedby="name-help"
+          >
+          <span class="field-hint" id="name-help">Agar kasir mudah membedakan file Anda.</span>
+        </div>
+
+        <fieldset class="picker-fieldset">
+          <legend class="picker-legend">Pilih File yang Akan Diprint</legend>
+          <div class="picker-grid">
+            <div>
+              <input
+                type="file"
+                id="pick-images"
+                class="visually-hidden"
+                accept="image/*"
+                multiple
+              >
+              <label for="pick-images" class="picker-btn picker-btn--photo">
+                <span class="picker-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                </span>
+                <span class="picker-text">
+                  <span class="picker-title">Pilih Foto / Gambar</span>
+                  <span class="picker-desc">Buka Galeri atau Kamera HP</span>
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <input
+                type="file"
+                id="pick-docs"
+                class="visually-hidden"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                multiple
+              >
+              <label for="pick-docs" class="picker-btn picker-btn--doc">
+                <span class="picker-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                  </svg>
+                </span>
+                <span class="picker-text">
+                  <span class="picker-title">Pilih Dokumen (PDF / Word / Excel)</span>
+                  <span class="picker-desc">Buka File Manager / Dokumen</span>
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <input
+                type="file"
+                id="pick-any"
+                class="visually-hidden"
+                multiple
+              >
+              <label for="pick-any" class="picker-btn picker-btn--any">
+                <span class="picker-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                </span>
+                <span class="picker-text">
+                  <span class="picker-title">Semua File / Lainnya</span>
+                  <span class="picker-desc">Cadangan jika file tidak muncul di tombol atas</span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="tip-box">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <p>
+            <strong>File dari WhatsApp?</strong> Biasanya ada di menu <strong>Dokumen / Download</strong> atau folder <strong>WhatsApp Documents</strong>.
+            <span class="tip-limits" id="upload-limits">Maks. 25 MB per file • hingga 20 file sekali kirim</span>
+          </p>
+        </div>
+
+        <div class="selected-section" id="selected-section" hidden>
+          <div class="selected-header">
+            <h2 id="selected-title">File Terpilih (0)</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="clear-files-btn">Hapus Semua</button>
+          </div>
+          <ul class="file-list" id="file-list"></ul>
+        </div>
+
+        <div class="status-box status-box--error" id="error-box" role="alert" aria-live="assertive" hidden></div>
+
+        <div class="progress-wrap" id="progress-wrap" hidden>
+          <div class="progress-label-row">
+            <span id="progress-label">Mengunggah ke PC kasir...</span>
+            <span id="progress-percent">0%</span>
+          </div>
+          <progress id="upload-progress" max="100" value="0">0%</progress>
+          <div class="field-hint" id="progress-bytes" style="margin-top:0.35rem;">0 B / 0 B</div>
+        </div>
+
+        <button type="submit" class="btn btn-primary submit-btn" id="submit-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          Kirim File ke Kasir
+        </button>
+      </form>
+    </section>
+
+    <section class="card success-card" id="success-card" hidden aria-live="polite">
+      <div class="success-icon" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </div>
+      <h2 class="success-title" tabindex="-1" id="success-heading">File Berhasil Terkirim!</h2>
+      <p class="success-subtitle">Tunjukkan atau sebutkan nomor antrian ini ke kasir.</p>
+
+      <div class="queue-pill">
+        <span class="queue-pill-label">Nomor Antrian</span>
+        <span class="queue-pill-code" id="success-queue-code">#01</span>
+      </div>
+
+      <ul class="sent-files" id="sent-files-list"></ul>
+
+      <button type="button" class="btn btn-primary submit-btn" id="send-more-btn">
+        Kirim File Lagi
+      </button>
+    </section>
+
+    <footer class="page-footer">
+      <a href="/dashboard">Halaman Khusus Kasir</a>
+    </footer>
+  </main>
+
+  <script src="/assets/js/customer.js"></script>
+</body>
+</html>

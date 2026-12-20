@@ -1,0 +1,116 @@
+name: Release Desktop (macOS & Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-universal
+            os: macos-latest
+            targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            tauri_args: "--target universal-apple-darwin --bundles dmg"
+            artifact_glob: "target/universal-apple-darwin/release/bundle/dmg/*.dmg"
+          - platform: windows-x64
+            os: windows-latest
+            targets: "x86_64-pc-windows-msvc"
+            tauri_args: "--bundles msi,nsis"
+            artifact_glob: |
+              target/release/bundle/msi/*.msi
+              target/release/bundle/nsis/*-setup.exe
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build Tauri desktop bundle
+        run: npx -y @tauri-apps/cli@2 build ${{ matrix.tauri_args }}
+
+      - name: Upload built installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: exadrop-${{ matrix.platform }}
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-desktop
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all installers
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Determine tag name
+        id: tag
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ github.event.inputs.tag }}" ]]; then
+            echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "ExaDrop ${{ steps.tag.outputs.name }}"
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            ## ExaDrop ${{ steps.tag.outputs.name }} — Desktop Release (macOS & Windows)
+
+            Aplikasi desktop **100% offline-first** untuk layanan fotokopi & print dengan konsep Captive Portal / Wi-Fi Upload. Database SQLite tertanam langsung di dalam aplikasi — tinggal install & jalankan tanpa setup PostgreSQL!
+
+            ### Download
+            - **macOS (Apple Silicon & Intel Universal):** Unduh file `.dmg`, buka, lalu seret **ExaDrop** ke folder `Applications`.
+            - **Windows (x64):** Unduh file `-setup.exe` (NSIS) atau `.msi`, lalu jalankan installer.
+
+            ### Catatan macOS Gatekeeper (Unsigned Open-Source Build)
+            Jika macOS menampilkan peringatan *"app is damaged"* atau *"cannot be opened because the developer cannot be verified"*, jalankan sekali di Terminal:
+            ```bash
+            xattr -cr /Applications/ExaDrop.app
+            ```
+
+            ### Quick Start MikroTik
+            Setelah ExaDrop terbuka di PC kasir, klik tombol **Panduan MikroTik** di pojok kanan atas dashboard untuk menyalin perintah Walled Garden IP & template `hotspot/login.html` yang sudah otomatis terisi IP lokal PC kasir Anda.
